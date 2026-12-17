@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Auto-Land & Terrain Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
+      background-color: #0b0d10; color: #e6edf3;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      font-size: 12px;
+    }
+    .app-shell { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 8px 10px; gap: 8px; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi-card { background: #15181e; border: 1px solid #262b33; border-radius: 6px; padding: 6px 10px; }
+    .kpi-lbl { font-size: 10px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.7px; }
+    .kpi-val { font-size: 15px; font-weight: 700; color: #22c55e; font-family: Consolas, monospace; margin-top: 2px; }
+    .kpi-val.bad { color: #ef4444; }
+
+    .workspace { display: grid; grid-template-columns: 345px 1fr; gap: 10px; flex: 1; min-height: 0; }
+    .sidebar { overflow-y: auto; padding-right: 2px; display: flex; flex-direction: column; gap: 7px; }
+    .sidebar::-webkit-scrollbar { width: 5px; }
+    .sidebar::-webkit-scrollbar-thumb { background: #262b33; border-radius: 3px; }
+
+    .telemetry-card { background: #15181e; border: 1px solid #262b33; border-radius: 6px; padding: 10px; }
+    .telemetry-card-header {
+      font-size: 10.5px; font-weight: 700; color: #22c55e; text-transform: uppercase;
+      letter-spacing: 0.8px; margin-bottom: 7px; border-bottom: 1px solid #262b33; padding-bottom: 4px;
+    }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+    .field { margin-bottom: 6px; }
+    .field label { display: flex; justify-content: space-between; color: #9ca3af; font-size: 10.5px; margin-bottom: 2px; }
+    .field label b { color: #22c55e; font-family: Consolas, monospace; }
+    input[type="number"], input[type="text"], select {
+      width: 100%; background: #0b0d10; color: #e6edf3; border: 1px solid #2d333b;
+      border-radius: 4px; padding: 4px 6px; font-size: 11.5px; font-family: Consolas, monospace;
+    }
+    input[type="range"] { width: 100%; accent-color: #22c55e; }
+
+    .btn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .btn {
+      background: #1f242c; color: #e6edf3; border: 1px solid #30363d;
+      border-radius: 5px; padding: 5px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { border-color: #22c55e; background: #262c36; }
+    .btn-primary { background: #16a34a; border-color: #16a34a; color: #ffffff; }
+    .btn-primary:hover { background: #15803d; }
+
+    .obs-list { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; margin-top: 6px; }
+    .obs-item {
+      display: grid; grid-template-columns: 1fr 56px 52px 26px; gap: 4px; align-items: center;
+      background: #0b0d10; border: 1px solid #262b33; border-radius: 4px; padding: 3px;
+    }
+    .obs-del { background: #7f1d1d; color: #fff; border: none; border-radius: 3px; padding: 3px; cursor: pointer; font-weight: 700; }
+
+    .main-area {
+      background: #15181e; border: 1px solid #262b33; border-radius: 6px;
+      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    }
+    .tabs-bar { display: flex; align-items: center; background: #101318; border-bottom: 1px solid #262b33; padding: 0 10px; gap: 4px; }
+    .tab-btn {
+      background: transparent; color: #8b949e; border: none; border-bottom: 3px solid transparent;
+      padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { color: #22c55e; border-bottom-color: #22c55e; background: #15181e; }
+    .tab-pane { display: none; flex: 1; min-height: 0; }
+    .tab-pane.active { display: flex; flex-direction: column; }
+
+    #map { width: 100%; flex: 1; min-height: 220px; }
+    .graph-wrap {
+      height: 280px; flex-shrink: 0; border-top: 1px solid #262b33; background: #101318;
+      display: flex; flex-direction: column; padding: 6px 10px; gap: 3px;
+    }
+    .graph-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+    #terrPlot { width: 100%; flex: 1; min-height: 0; }
+
+    .tbl-wrap { padding: 12px; overflow: auto; flex: 1; }
+    table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 12px; }
+    th { text-align: left; color: #22c55e; padding: 8px; border-bottom: 1px solid #2d333b; background: #101318; }
+    td { padding: 8px; border-bottom: 1px solid #262b33; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="kpi-strip">
+      <div class="kpi-card"><div class="kpi-lbl">Glide Slope Angle</div><div class="kpi-val" id="hudSlope">7.5° (7.6:1)</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Target Sink Rate</div><div class="kpi-val" id="hudSink">2.10 m/s</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Approach Distance</div><div class="kpi-val" id="hudDist">381 m</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Min Clearance</div><div class="kpi-val" id="hudClr">CLEAR</div></div>
+    </div>
+
+    <div class="workspace">
+      <div class="sidebar">
+        <div class="btn-row">
+          <button class="btn" onclick="loadBin()">Load .bin</button>
+          <button class="btn" onclick="importWps()">Import .waypoints</button>
+          <button class="btn btn-primary" onclick="exportWps()">Export .waypoints</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn" onclick="saveSite()">Save Site</button>
+          <button class="btn" onclick="loadSite()">Load Site</button>
+          <button class="btn" onclick="fetchDem()">Refresh DEM</button>
+        </div>
+
+        <div class="telemetry-card">
+          <div class="telemetry-card-header">1. Touchdown &amp; Heading (RJ Default)</div>
+          <div class="row2">
+            <div class="field"><label>TD Lat</label><input type="number" id="latIn" step="0.0001" value="8.310135" onchange="sendParams(true)" /></div>
+            <div class="field"><label>TD Lon</label><input type="number" id="lonIn" step="0.0001" value="77.312994" onchange="sendParams(true)" /></div>
+          </div>
+          <div class="field">
+            <label>Landing Direction <b id="hdgLbl">090°</b></label>
+            <input type="range" id="hdgIn" min="0" max="359" value="90" oninput="onHdgSlide(this.value)" onchange="sendParams(true)" />
+          </div>
+        </div>
+
+        <div class="telemetry-card">
+          <div class="telemetry-card-header">2. TECS &amp; Glide Slope</div>
+          <div class="row2">
+            <div class="field">
+              <label>Glide Mode</label>
+              <select id="glideMode" onchange="onGlideModeChange()">
+                <option value="tecs">Auto (0.7×SINK_MAX)</option>
+                <option value="angle">Custom Angle (°)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Glide Angle (°) <b id="slopeLbl">7.5°</b></label>
+              <input type="number" id="angleIn" step="0.5" min="2" max="25" value="7.5" disabled onchange="sendParams(false)" />
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>LAND_ARSPD (m/s)</label><input type="number" id="arspdIn" step="0.5" value="16.0" onchange="sendParams(false)" /></div>
+            <div class="field"><label>SINK_MAX (m/s)</label><input type="number" id="smaxIn" step="0.2" value="3.0" onchange="sendParams(false)" /></div>
+          </div>
+          <div class="row3">
+            <div class="field"><label>Entry Δh (m)</label><input type="number" id="entryIn" step="5" value="50" onchange="sendParams(true)" /></div>
+            <div class="field"><label>Base (m)</label><input type="number" id="baseIn" step="5" value="0" onchange="sendParams(false)" /></div>
+            <div class="field"><label>Loiter R (m)</label><input type="number" id="loiterIn" step="5" value="60" onchange="sendParams(true)" /></div>
+          </div>
+        </div>
+
+        <div class="telemetry-card">
+          <div class="telemetry-card-header">3. Surrounding Height &amp; Obstacles</div>
+          <div class="row2">
+            <div class="field"><label>Surrounding (Trees/House m)</label><input type="number" id="surrIn" step="2" min="0" value="0" onchange="sendParams(false)" /></div>
+            <div class="field"><label>Safety Margin (m)</label><input type="number" id="marginIn" step="5" value="15" onchange="sendParams(false)" /></div>
+          </div>
+          <div class="row3">
+            <div class="field">
+              <label>Map Click</label>
+              <select id="clickMode">
+                <option value="obs">Add Obstacle</option>
+                <option value="td">Set Touchdown</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Type</label>
+              <select id="obsType">
+                <option value="Tree">Tree</option>
+                <option value="House">House</option>
+                <option value="Tower">Tower</option>
+                <option value="Obs">Custom</option>
+              </select>
+            </div>
+            <div class="field"><label>H / R (m)</label>
+              <div style="display:flex;gap:3px;">
+                <input type="number" id="obsH" value="20" style="width:50%" />
+                <input type="number" id="obsR" value="25" style="width:50%" />
+              </div>
+            </div>
+          </div>
+          <div class="obs-list" id="obsList"></div>
+        </div>
+      </div>
+
+      <div class="main-area">
+        <div class="tabs-bar">
+          <button class="tab-btn active" onclick="showTab(0)">1. Map &amp; Terrain / Clearance Graph</button>
+          <button class="tab-btn" onclick="showTab(1)">2. Waypoints (.waypoints)</button>
+        </div>
+
+        <div class="tab-pane active" id="tab-0">
+          <div id="map"></div>
+          <div class="graph-wrap">
+            <div class="graph-hdr">
+              <span id="terrTitle" style="font-weight:700;color:#22c55e;">Terrain, Surrounding Obstacles &amp; Clearance Profile</span>
+              <span style="color:#8b949e;font-family:Consolas,monospace;">Left (-D Entry) → Right (0 m Touchdown)</span>
+            </div>
+            <div id="terrPlot"></div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-1">
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Seq</th><th>Command</th><th>Alt (m AGL)</th><th>Radius (m)</th><th>Latitude</th><th>Longitude</th></tr></thead>
+              <tbody id="wpBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
+    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 });
+    const map = L.map("map", { center: [8.310135, 77.312994], zoom: 16, layers: [sat] });
+    L.control.layers({ "Satellite": sat, "Street Map": osm }).addTo(map);
+
+    const planLayer = L.layerGroup().addTo(map);
+    let bridge = null;
+    let lastData = null;
+    let activeTab = 0;
+
+    if (typeof QWebChannel !== "undefined") {
+      new QWebChannel(qt.webChannelTransport, function(ch) {
+        bridge = ch.objects.bridge;
+        sendParams(true);
+      });
+    }
+
+    map.on("click", e => {
+      const mode = document.getElementById("clickMode").value;
+      if (mode === "td") {
+        document.getElementById("latIn").value = e.latlng.lat.toFixed(6);
+        document.getElementById("lonIn").value = e.latlng.lng.toFixed(6);
+        sendParams(true);
+      } else if (bridge) {
+        bridge.addObstacle(
+          e.latlng.lat, e.latlng.lng,
+          parseFloat(document.getElementById("obsH").value),
+          parseFloat(document.getElementById("obsR").value),
+          document.getElementById("obsType").value
+        );
+      }
+    });
+
+    function showTab(i) {
+      activeTab = i;
+      document.querySelectorAll(".tab-btn").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      document.querySelectorAll(".tab-pane").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      if (i === 0) {
+        setTimeout(() => { map.invalidateSize(); if (lastData) drawTerrain(lastData); }, 40);
+      }
+    }
+
+    function onHdgSlide(val) {
+      document.getElementById("hdgLbl").textContent = String(val).padStart(3, "0") + "°";
+      sendParams(false);
+    }
+    function onGlideModeChange() {
+      const custom = document.getElementById("glideMode").value === "angle";
+      document.getElementById("angleIn").disabled = !custom;
+      sendParams(false);
+    }
+    function editObs(idx) {
+      if (!bridge) return;
+      bridge.updateObstacle(
+        idx,
+        document.getElementById(`on_${idx}`).value,
+        parseFloat(document.getElementById(`oh_${idx}`).value),
+        parseFloat(document.getElementById(`or_${idx}`).value)
+      );
+    }
+    function delObs(idx) { if (bridge) bridge.deleteObstacle(idx); }
+    function fetchDem() { if (bridge) bridge.requestDem(); }
+    function loadBin() { if (bridge) bridge.loadBin(); }
+    function importWps() { if (bridge) bridge.importWaypoints(); }
+    function saveSite() { if (bridge) bridge.saveSite(); }
+    function loadSite() { if (bridge) bridge.loadSite(); }
+    function exportWps() { if (bridge) bridge.exportWaypoints(); }
+
+    function sendParams(fetchDemFlag) {
+      if (!bridge) return;
+      const customAngle = document.getElementById("glideMode").value === "angle" ? parseFloat(document.getElementById("angleIn").value) : -1.0;
+      bridge.updateParams(JSON.stringify({
+        lat: parseFloat(document.getElementById("latIn").value),
+        lon: parseFloat(document.getElementById("lonIn").value),
+        hdg: parseFloat(document.getElementById("hdgIn").value),
+        arspd: parseFloat(document.getElementById("arspdIn").value),
+        smax: parseFloat(document.getElementById("smaxIn").value),
+        entry: parseFloat(document.getElementById("entryIn").value),
+        base: parseFloat(document.getElementById("baseIn").value),
+        loiter: parseFloat(document.getElementById("loiterIn").value),
+        margin: parseFloat(document.getElementById("marginIn").value),
+        surrounding_h: parseFloat(document.getElementById("surrIn").value),
+        glide_angle: customAngle,
+        fetch_dem: fetchDemFlag
+      }));
+    }
+
+    function syncFromPython(data) {
+      lastData = data;
+      document.getElementById("latIn").value = data.td[0].toFixed(6);
+      document.getElementById("lonIn").value = data.td[1].toFixed(6);
+      document.getElementById("hdgIn").value = Math.round(data.hdg);
+      document.getElementById("hdgLbl").textContent = String(Math.round(data.hdg)).padStart(3, "0") + "°";
+      document.getElementById("arspdIn").value = data.arspd.toFixed(1);
+      document.getElementById("smaxIn").value = data.smax.toFixed(1);
+      document.getElementById("entryIn").value = data.entry.toFixed(0);
+      document.getElementById("baseIn").value = data.base.toFixed(0);
+      document.getElementById("loiterIn").value = data.loiter_radius.toFixed(0);
+      document.getElementById("surrIn").value = data.surrounding_h.toFixed(0);
+      document.getElementById("slopeLbl").textContent = `${data.slope_deg.toFixed(1)}°`;
+      if (document.getElementById("glideMode").value !== "angle") {
+        document.getElementById("angleIn").value = data.slope_deg.toFixed(1);
+      }
+
+      document.getElementById("hudSlope").textContent = `${data.slope_deg.toFixed(1)}° (${data.glide_ratio.toFixed(1)}:1)`;
+      document.getElementById("hudSink").textContent = `${data.target_sink.toFixed(2)} m/s`;
+      document.getElementById("hudDist").textContent = `${data.approach_dist.toFixed(0)} m`;
+      const clrEl = document.getElementById("hudClr");
+      const conflict = data.conflict_msg.includes("CONFLICT") || data.conflict_msg.includes("<");
+      clrEl.textContent = conflict ? `CONFLICT (${data.min_clear.toFixed(1)}m)` : `CLEAR (+${data.min_clear.toFixed(1)}m)`;
+      clrEl.className = "kpi-val" + (conflict ? " bad" : "");
+
+      document.getElementById("terrTitle").textContent =
+        `Terrain & Clearance (${data.slope_deg.toFixed(1)}°)  |  TD = ${data.td_msl.toFixed(0)} m MSL  |  ${data.dem_src}`;
+
+      document.getElementById("obsList").innerHTML = (data.obstacles || []).map(o => `
+        <div class="obs-item">
+          <input type="text" id="on_${o.idx}" value="${o.name}" onchange="editObs(${o.idx})" />
+          <input type="number" id="oh_${o.idx}" value="${o.height}" step="2" onchange="editObs(${o.idx})" title="Height (m)" />
+          <input type="number" id="or_${o.idx}" value="${o.radius}" step="5" onchange="editObs(${o.idx})" title="Radius (m)" />
+          <button class="obs-del" onclick="delObs(${o.idx})">×</button>
+        </div>
+      `).join("");
+
+      document.getElementById("wpBody").innerHTML = data.wps.map(w =>
+        `<tr><td>${w.seq}</td><td>${w.name}</td><td>${w.alt.toFixed(1)}</td><td>${w.cmd === 31 ? data.loiter_radius.toFixed(0) : "-"}</td><td>${w.lat.toFixed(6)}</td><td>${w.lon.toFixed(6)}</td></tr>`
+      ).join("");
+
+      planLayer.clearLayers();
+      const pts = data.wps.map(w => [w.lat, w.lon]);
+      if (pts.length >= 2) L.polyline(pts, { color: "#22c55e", weight: 3, dashArray: "6,6" }).addTo(planLayer);
+      data.wps.forEach(w => {
+        const col = w.cmd === 21 ? "#ef4444" : (w.cmd === 31 ? "#f59e0b" : "#22c55e");
+        L.circleMarker([w.lat, w.lon], { radius: w.cmd === 21 ? 8 : 6, color: col, fillColor: col, fillOpacity: 0.85, weight: 2 })
+          .bindTooltip(`${w.seq}. ${w.name} (${w.alt.toFixed(0)}m)`, { permanent: true, direction: "right" }).addTo(planLayer);
+        if (w.cmd === 31 && data.loiter_radius > 0) {
+          L.circle([w.lat, w.lon], { radius: data.loiter_radius, color: "#f59e0b", fillOpacity: 0.08, weight: 1.5, dashArray: "4,4" }).addTo(planLayer);
+        }
+      });
+      (data.obstacles || []).forEach(o => {
+        L.circle([o.lat, o.lon], { radius: o.radius, color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.35, weight: 2 })
+          .bindTooltip(`${o.name}: ${o.height}m`).addTo(planLayer);
+      });
+      if (data.recenter) map.setView([data.td[0], data.td[1]], Math.max(map.getZoom(), 15));
+      if (activeTab === 0) drawTerrain(data);
+    }
+
+    function drawTerrain(data) {
+      if (typeof Plotly === "undefined") return;
+      const x = data.dists.map(d => -d);
+      const traces = [
+        {
+          x, y: data.terr, name: "Terrain (m)", type: "scatter", mode: "lines",
+          fill: "tozeroy", fillcolor: "rgba(239,68,68,0.20)",
+          line: { color: "#ef4444", width: 2.0 }, xaxis: "x", yaxis: "y"
+        },
+        {
+          x, y: data.glide, name: `TECS Glide (${data.slope_deg.toFixed(1)}°)`, type: "scatter", mode: "lines",
+          line: { color: "#22c55e", width: 2.8 }, xaxis: "x", yaxis: "y"
+        },
+        {
+          x, y: data.clearance, name: "Clearance (m)", type: "scatter", mode: "lines",
+          fill: "tozeroy", fillcolor: "rgba(34,197,94,0.14)",
+          line: { color: "#4ade80", width: 2.0 }, xaxis: "x", yaxis: "y2"
+        },
+        {
+          x: [x[x.length - 1], 0], y: [0, 0], name: "0 m Impact", type: "scatter", mode: "lines",
+          line: { color: "#ef4444", width: 1.3, dash: "dot" }, xaxis: "x", yaxis: "y2", showlegend: false
+        }
+      ];
+      if (data.surrounding_h > 0) {
+        traces.push({
+          x, y: data.surr_terr, name: `Surrounding (+${data.surrounding_h}m)`, type: "scatter", mode: "lines",
+          line: { color: "#f87171", width: 1.5, dash: "dot" }, xaxis: "x", yaxis: "y"
+        });
+      }
+      (data.obs_bars || []).forEach(ob => {
+        traces.push({
+          x: [-ob.along, -ob.along], y: [ob.base_h, ob.base_h + ob.height],
+          name: `${ob.name} (${ob.height}m)`, type: "scatter", mode: "lines+markers",
+          line: { color: "#ef4444", width: 5 }, marker: { size: 7, color: "#ef4444" }, xaxis: "x", yaxis: "y"
+        });
+      });
+
+      const layout = {
+        paper_bgcolor: "#0b0d10", plot_bgcolor: "#0b0d10",
+        font: { color: "#9ca3af", size: 10, family: "Consolas, monospace" },
+        margin: { l: 48, r: 16, t: 28, b: 30 },
+        grid: { rows: 2, columns: 1, pattern: "independent", roworder: "top to bottom" },
+        xaxis: { title: "Distance to Touchdown (m)", gridcolor: "#1f242c", zerolinecolor: "#ef4444" },
+        yaxis: { title: "Height (m)", gridcolor: "#1f242c", domain: [0.42, 1.0] },
+        yaxis2: { title: "Clearance (m)", gridcolor: "#1f242c", domain: [0.0, 0.34] },
+        legend: { orientation: "h", x: 0, y: 1.03, yanchor: "bottom", font: { size: 9.5 } },
+        hovermode: "x unified"
+      };
+      Plotly.react("terrPlot", traces, layout, { responsive: true, displayModeBar: false });
+    }
+
+    window.addEventListener("resize", () => { if (lastData && activeTab === 0 && typeof Plotly !== "undefined") Plotly.Plots.resize("terrPlot"); });
+  </script>
+</body>
+</html>
