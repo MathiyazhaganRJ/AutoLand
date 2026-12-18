@@ -48,21 +48,37 @@ def along_and_cross_m(
     return along, cross
 
 
+_DEM_CACHE: dict[Tuple[float, float], float] = {}
+
+
 def fetch_terrain_profile(points: List[Tuple[float, float]], default_msl: float = 0.0) -> Tuple[List[float], str]:
-    """Fetch MSL elevations (m) for (lat, lon) points via Open-Meteo Elevation API."""
+    """Fetch MSL elevations (m) for (lat, lon) points via Open-Meteo Elevation API with caching."""
     if not points:
         return [], "empty"
-    lats = ",".join(f"{p[0]:.6f}" for p in points)
-    lons = ",".join(f"{p[1]:.6f}" for p in points)
-    url = f"https://api.open-meteo.com/v1/elevation?latitude={lats}&longitude={lons}"
+
+    keys = [(round(p[0], 5), round(p[1], 5)) for p in points]
+    missing_idx = [i for i, k in enumerate(keys) if k not in _DEM_CACHE]
+
+    if not missing_idx:
+        return [_DEM_CACHE[k] for k in keys], "Open-Meteo DEM (Cached)"
+
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "ArduPlane-AutoLand-Planner/1.0"})
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        elev = data.get("elevation")
-        if isinstance(elev, list) and len(elev) == len(points):
-            return [float(x) for x in elev], "Open-Meteo DEM (Online)"
+        for start in range(0, len(missing_idx), 90):
+            batch_idx = missing_idx[start : start + 90]
+            lats = ",".join(f"{points[i][0]:.6f}" for i in batch_idx)
+            lons = ",".join(f"{points[i][1]:.6f}" for i in batch_idx)
+            url = f"https://api.open-meteo.com/v1/elevation?latitude={lats}&longitude={lons}"
+            req = urllib.request.Request(url, headers={"User-Agent": "ArduPlane-AutoLand-Planner/1.0"})
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            elev = data.get("elevation")
+            if not (isinstance(elev, list) and len(elev) == len(batch_idx)):
+                raise ValueError("Invalid DEM response")
+            for idx, val in zip(batch_idx, elev):
+                _DEM_CACHE[keys[idx]] = float(val)
+        return [_DEM_CACHE[k] for k in keys], "Open-Meteo DEM (Online)"
     except Exception:
         pass
-    return [float(default_msl)] * len(points), "Offline Flat Fallback"
+
+    return [_DEM_CACHE.get(k, float(default_msl)) for k in keys], "Offline Flat Fallback"
 

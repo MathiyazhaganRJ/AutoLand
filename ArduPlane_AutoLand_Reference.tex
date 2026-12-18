@@ -1,0 +1,198 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[scale=0.86,medium]{plex-mono}
+\usepackage{amsmath}
+\usepackage[a4paper,top=14mm,bottom=14mm,left=15mm,right=15mm,includeheadfoot,headsep=6mm,footskip=8mm]{geometry}
+\usepackage{fancyvrb}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{etoolbox}
+
+\fvset{
+  fontsize=\fontsize{10.0}{13.2}\selectfont,
+  xleftmargin=6pt,
+  commandchars=\\\{\}
+}
+\BeforeBeginEnvironment{Verbatim}{\vspace{3pt}}
+\AfterEndEnvironment{Verbatim}{\vspace{5pt}}
+
+\titleformat{\section}
+  {\normalfont\large\ttfamily\fontseries{sb}\selectfont}
+  {\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{5pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.5pt}
+\fancyhead[L]{\small\ttfamily ARDUPLANE FIXED-WING AUTO-LAND, FLARE \& TERRAIN REFERENCE}
+\fancyhead[R]{}
+\fancyfoot[C]{\small\ttfamily Page \thepage}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\sloppy
+
+\begin{document}
+
+\begin{center}
+  {\Large\ttfamily\fontseries{sb}\selectfont ARDUPLANE FIXED-WING AUTO-LAND, FLARE \& TERRAIN REFERENCE}
+\end{center}
+\vspace{2pt}
+\hrule
+\vspace{6pt}
+
+\section{AUTO-LAND STATE MACHINE \& MISSION ARCHITECTURE}
+{\small\ttfamily ArduPlane executes autonomous landing as a 4-stage energy-managed sequence under TECS + L1.}
+\begin{Verbatim}
+Stage 1 (Approach)  : \textbf{DO_LAND_START (189)} -> \textbf{NAV_LOITER_TO_ALT (31)} -> \textbf{FINAL_ENTRY (16)}
+                      Aircraft descends/climbs to Entry Alt (Delta_h) and aligns with Runway Hdg.
+Stage 2 (Glide)     : \textbf{FINAL_ENTRY (16)} -> \textbf{NAV_LAND (21)}
+                      TECS holds \textbf{TECS_LAND_ARSPD} along straight ground track to Touchdown.
+                      Do NOT place intermediate waypoints between FINAL_ENTRY and NAV_LAND.
+Stage 3 (Flare)     : Triggered when h_AGL <= \textbf{LAND_FLARE_ALT} OR (h_AGL / sink) <= \textbf{LAND_FLARE_SEC}
+                      Throttle -> THR_MIN (0%), Pitch -> \textbf{LAND_PITCH_CD}, Sink -> \textbf{TECS_LAND_SINK}.
+Stage 4 (Rollout)   : Touchdown detection -> \textbf{LAND_THEN_NEUTRL} / \textbf{LAND_DISARMDELAY}.
+
+--- SEPARATING NORMAL AUTO MISSION FROM RTL AUTO-LAND ---
+\textbf{AUTO Mode}          : Flies Seq 1..N (Takeoff, Survey, Cruise). Add DO_JUMP or LOITER_UNLIM
+                      before DO_LAND_START if you want AUTO to stay in mission until RTL.
+\textbf{RTL_AUTOLAND = 0}   : Standard RTL (flies Home and loiters indefinitely; ignores DO_LAND_START).
+\textbf{RTL_AUTOLAND = 1}   : Flies to Home first, then jumps to nearest DO_LAND_START to auto-land.
+\textbf{RTL_AUTOLAND = 2}   : Immediately jumps to nearest DO_LAND_START on RTL (recommended).
+\end{Verbatim}
+
+\section{COMPLETE AUTO-LAND PARAMETER GLOSSARY}
+{\small\ttfamily Every TECS, Flare, Abort, and Sensor parameter governing ArduPlane auto-landing.}
+\begin{Verbatim}
+--- TECS LANDING APPROACH ---
+\textbf{TECS_LAND_ARSPD}  : Target approach airspeed (m/s) during LAND (-1 = uses AIRSPEED_CRUISE)
+\textbf{TECS_SINK_MAX}    : Max descent rate (m/s) at 0% throttle; planner uses 0.70 * SINK_MAX
+\textbf{TECS_LAND_SINK}   : Target sink rate (m/s) during final flare (typically 0.25 - 0.50 m/s)
+\textbf{TECS_LAND_THR}    : Fixed throttle (%) during approach (-1 = normal TECS throttle loop)
+\textbf{TECS_LAND_SPDWGT} : Speed vs height priority in LAND (-1 = TECS_SPDWEIGHT; 2 = speed prio)
+\textbf{TECS_LAND_DAMP}   : Pitch damping gain during landing (0 = uses TECS_PTCH_DAMP)
+\textbf{TECS_LAND_PMAX}   : Max pitch-up angle (deg) during landing (0 = uses TECS_PITCH_MAX)
+\textbf{TECS_LAND_SRC}    : Glide slope source (0 = WP geometry, 1 = TECS_LAND_SINK / LAND_SLOPE_RC)
+\textbf{TECS_LAND_TCONST} : TECS time constant (s) during landing (-1 = uses TECS_TIME_CONST)
+
+--- FLARE, PITCH, WIND & ROLLOUT ---
+\textbf{LAND_FLARE_ALT}   : Height AGL (m) to initiate flare (typical: 2.0 - 5.0 m)
+\textbf{LAND_FLARE_SEC}   : Time before projected ground impact (s) to flare (typical: 1.5 - 3.0 s)
+\textbf{LAND_PITCH_CD}    : Target nose-up pitch during flare in centidegrees (300 = +3.0 deg)
+\textbf{LAND_SLOPE_RC}    : Minimum forced glide slope sink rate (m/s)
+\textbf{LAND_WIND_COMP}   : Wind compensation scaling during flare/approach (0.0 - 1.0)
+\textbf{LAND_THR_SLEW}    : Throttle slew rate limit (%/s) during landing (0 = uses THR_SLEWRATE)
+\textbf{LAND_DISARMDELAY} : Delay (s) after touchdown detection before motor disarm
+\textbf{LAND_THEN_NEUTRL} : Neutralize control surfaces after landing (0=OFF, 1=ON)
+\textbf{LAND_TYPE}        : 0 = Standard runway/belly landing, 1 = Deep-stall landing
+
+--- ABORT, SENSORS & THRUST ---
+\textbf{LAND_ABORT_THR}   : Enables throttle-up go-around abort (0=OFF, 1=ON)
+\textbf{LAND_ABORT_ALT}   : Minimum altitude (m) for abort climb
+\textbf{RNGFND_LANDING}   : Uses LiDAR/Rangefinder for true AGL height in flare (0=OFF, 1=ON)
+\textbf{USE_REV_THRUST}   : Bitmask enabling reverse thrust on approach/flare/rollout
+\end{Verbatim}
+
+\section{APPROACH \& TOUCHDOWN SPEED SELECTION}
+{\small\ttfamily Airspeed sets stall safety; wind sets groundspeed, glide angle, and rollout energy.}
+\begin{Verbatim}
+--- 1. SELECTING TECS_LAND_ARSPD ---
+Clean / Flap Stall Speed : Measure V_stall in calm air (FBWA slow-flight or ARSP at stall).
+Standard Rule            : \textbf{TECS_LAND_ARSPD = (1.25 to 1.35) * V_stall}
+Safety Floor             : Keep TECS_LAND_ARSPD >= AIRSPEED_MIN + 2.0 m/s.
+Gusty Conditions         : Add 0.5 * V_gust (typically +1.5 to +2.5 m/s) for wind-shear margin.
+
+--- 2. HOW TOUCHDOWN SPEED IS DETERMINED ---
+ArduPlane has NO separate "touchdown speed" parameter:
+  1. From FINAL_ENTRY down to Flare Start, TECS holds \textbf{TECS_LAND_ARSPD}.
+  2. At Flare Start, throttle cuts to THR_MIN (0%) and pitch rises to \textbf{LAND_PITCH_CD}.
+  3. Energy bleeds off in ground effect; airspeed decays to \textbf{~1.05 - 1.15 * V_stall}.
+  4. Touchdown Groundspeed:
+       \textbf{V_gnd_TD = V_air_TD - V_headwind}
+     Headwind (+5 m/s): 13 m/s airspeed -> 8 m/s groundspeed (short, gentle).
+     Tailwind (-5 m/s): 13 m/s airspeed -> 18 m/s groundspeed (long float, hard impact).
+\end{Verbatim}
+
+\section{SINK SPEED SELECTION FROM MODEL AERODYNAMIC PARAMETERS}
+{\small\ttfamily Deriving TECS\_SINK\_MIN, TECS\_SINK\_MAX, and TECS\_LAND\_SINK from wing loading, drag polar, and gear limits.}
+\begin{align*}
+W &= m g, \qquad AR = \frac{b^2}{S}, \qquad C_L = \frac{2 W}{\rho V^2 S}, \qquad C_D = C_{D0} + \frac{C_L^2}{\pi e AR} \\
+\dot{h}_{\text{glide}}(V) &= \frac{\rho V^3 S C_{D0}}{2 W} + \frac{2 W}{\rho V S \pi e AR}, \qquad \text{TECS\_SINK\_MIN} \approx \dot{h}_{\text{glide}}(V_{\text{cruise}}) \\
+\dot{h}_{\text{target}} &= 0.70 \cdot \text{TECS\_SINK\_MAX} \in \big[1.1\,\text{TECS\_SINK\_MIN},\; V_{\text{land}}\tan(\gamma_{\max})\big]
+\end{align*}
+\begin{Verbatim}
+--- 1. AERODYNAMIC BOUNDS ON APPROACH SINK (TECS_SINK_MAX) ---
+Lower Bound (TECS_SINK_MIN) : Natural 0%-throttle glide sink. Never command a flatter slope
+                              than L/D_max unless throttle is used, or speed will bleed off.
+Upper Bound (Airframe)      : Limited by idle-dive overspeed (AIRSPEED_MAX) and max nose-down
+                              pitch (\textbf{TECS_PITCH_MIN}). Keep gamma <= 10 deg (typical 5-9 deg).
+Selection Rule              : \textbf{TECS_SINK_MAX = (V_land * tan(gamma_target)) / 0.70}
+
+--- 2. TOUCHDOWN SINK LIMIT (TECS_LAND_SINK) ---
+Vertical Impact Energy      : E_z = 0.5 * m * (v_z)^2 absorbed by landing gear / belly skid.
+Structural Limit            : \textbf{TECS_LAND_SINK <= sqrt(2 * a_gear_max * stroke)}
+Typical Safe Values         : 0.25 - 0.35 m/s (delicate payload / belly land)
+                              0.35 - 0.50 m/s (standard tricycle / taildragger gear)
+
+--- 3. WORKED EXAMPLE (4.5 kg UAV, S=0.45 m^2, b=2.1 m -> AR=9.8, C_D0=0.035, e=0.80) ---
+At V_land = 16 m/s (rho = 1.225 kg/m^3):
+  C_L = 0.63,  C_D = 0.051  ->  L/D = 12.3  ->  \textbf{TECS_SINK_MIN = 1.30 m/s}
+  Target 7.5 deg glide: h_dot_target = 16 * tan(7.5) = 2.11 m/s
+  Set \textbf{TECS_SINK_MAX = 2.11 / 0.70 = 3.0 m/s}  |  Set \textbf{TECS_LAND_SINK = 0.35 m/s}
+\end{Verbatim}
+
+\section{GLIDE-SLOPE GEOMETRY \& WIND COMPENSATION MATH}
+{\small\ttfamily Ground-referenced glide path changes dramatically with headwind and tailwind.}
+\begin{alignat*}{2}
+V_{\text{headwind}} &= W_{\text{spd}} \cdot \cos(\psi_{\text{wind}} - \psi_{\text{land}}), &\qquad V_{\text{crosswind}} &= W_{\text{spd}} \cdot \sin(\psi_{\text{wind}} - \psi_{\text{land}}) \\
+V_{\text{gnd}} &= \max\big(3.0,\; \text{TECS\_LAND\_ARSPD} - V_{\text{headwind}}\big), &\qquad \dot{h}_{\text{target}} &= 0.70 \cdot \text{TECS\_SINK\_MAX} \\
+G &= \frac{V_{\text{gnd}}}{\dot{h}_{\text{target}}}, &\qquad \gamma &= \arctan\!\left(\frac{\dot{h}_{\text{target}}}{V_{\text{gnd}}}\right) \\
+D_{\text{approach}} &= \Delta h_{\text{entry}} \cdot G
+\end{alignat*}
+\begin{Verbatim}
+Example (ARSPD=16 m/s, SINK_MAX=3.0 m/s -> target_sink=2.1 m/s, Entry=50 m):
+  Zero Wind       : V_gnd = 16.0 m/s | Slope = 7.5 deg (7.6:1) | D_approach = 381 m
+  5 m/s Headwind  : V_gnd = 11.0 m/s | Slope = 10.8 deg (5.2:1)| D_approach = 262 m (steeper)
+  5 m/s Tailwind  : V_gnd = 21.0 m/s | Slope = 5.7 deg (10.0:1)| D_approach = 500 m (shallower!)
+
+Note: In tailwind, the ground glide slope flattens (10:1), drastically reducing clearance
+over trees/towers on final and stretching the required runway/approach corridor.
+\end{Verbatim}
+
+\section{FLARE PHYSICS \& TOUCHDOWN DISPERSION (UNDERSHOOT / OVERSHOOT)}
+{\small\ttfamily Quantifying expected touchdown scatter from baro drift, gusts, and flare float.}
+\begin{align*}
+h_{\text{flare}} &= \max\!\big(\text{LAND\_FLARE\_ALT},\; \dot{h}_{\text{target}} \cdot \text{LAND\_FLARE\_SEC}\big), \qquad D_{\text{flare}} = h_{\text{flare}} \cdot G \\
+\Delta D_{\text{baro}} &= \pm 2.0\text{ m} \cdot G, \qquad \Delta D_{\text{gust}} \approx \min(\Delta h_{\text{entry}}, 25) \cdot \frac{2.0}{\dot{h}_{\text{target}}} \cdot 0.5 \\
+D_{\text{float}} &= 0.5 \cdot V_{\text{gnd}} \cdot \text{LAND\_FLARE\_SEC} \\
+\text{Undershoot} &\approx \Delta D_{\text{baro}} + \Delta D_{\text{gust}}, \qquad \text{Overshoot} \approx \Delta D_{\text{baro}} + \Delta D_{\text{gust}} + D_{\text{float}}
+\end{align*}
+\begin{Verbatim}
+Practical Dispersion Budget (16 m/s, 7.5 deg slope, 2.0 s flare, no LiDAR):
+  Baro/GPS +/-2m error : +/- 15 m longitudinal scatter
+  Wind gust +/-2 m/s   : +/- 12 m longitudinal scatter
+  Flare float (2.0 s)  : + 16 m forward overshoot
+  Total Expected Box   : -27 m Undershoot  to  +43 m Overshoot  (70 m total span)
+  Rule of Thumb        : Runway Length >= 1.5 * Overshoot + Rollout; add RNGFND_LANDING=1
+                         to cut baro-induced vertical error down to < 0.3 m.
+\end{Verbatim}
+
+\section{FLIGHT-TEST DIAGNOSTICS (.BIN LOG CHECKLIST)}
+{\small\ttfamily Inspect TECS, CTUN, ARSP, BARO/RFND, and ATT in .bin logs after every test landing.}
+\begin{Verbatim}
+\textbf{Overshoots Runway}    : Entry too high, tailwind too strong, or LAND_FLARE_ALT too high.
+                        Fix: Lower LAND_FLARE_ALT / LAND_FLARE_SEC, steepen glide (raise Entry
+                        or move FINAL_ENTRY closer), or land into headwind.
+\textbf{Undershoots Runway}   : TECS_SINK_MAX too small (cannot descend steep enough) or headwind
+                        shear. Fix: Increase TECS_SINK_MAX or move FINAL_ENTRY closer.
+\textbf{Porpoising on Final}  : TECS_PTCH_DAMP too low or TECS_LAND_SPDWGT too aggressive.
+                        Fix: Increase TECS_PTCH_DAMP (+0.05) or set TECS_LAND_SPDWGT = 1.0.
+\textbf{Stalls / Hard Bounce} : TECS_LAND_ARSPD too close to V_stall, or LAND_PITCH_CD too low.
+                        Fix: Raise TECS_LAND_ARSPD (+1.5 m/s) and raise LAND_PITCH_CD (+200).
+\textbf{Late / No Flare}      : Baro drift (aircraft thinks it is higher than AGL).
+                        Fix: Install LiDAR (\textbf{RNGFND_LANDING = 1}) or increase LAND_FLARE_SEC.
+\end{Verbatim}
+
+\end{document}

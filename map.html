@@ -2,205 +2,559 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Auto-Land & Terrain Planner</title>
+  <title>ArduPlane Auto-Land &amp; Terrain Planner</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <style>
+    :root {
+      --bg: #0a0c0f;
+      --surface: #14171c;
+      --surface-2: #1b1f26;
+      --border: #2b313c;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --input-bg: #0d1014;
+      --accent: #22c55e;
+      --accent-hover: #16a34a;
+      --accent-fg: #041e0d;
+      --danger: #ef4444;
+      --grid-line: #1e242d;
+      --plot-bg: #0e1116;
+    }
+    body.light {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --input-bg: #ffffff;
+      --accent: #16a34a;
+      --accent-hover: #15803d;
+      --accent-fg: #ffffff;
+      --danger: #dc2626;
+      --grid-line: #e2e8f0;
+      --plot-bg: #ffffff;
+    }
+
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
-      background-color: #0b0d10; color: #e6edf3;
-      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
       font-size: 12px;
+      -webkit-font-smoothing: antialiased;
     }
-    .app-shell { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 8px 10px; gap: 8px; }
-    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .kpi-card { background: #15181e; border: 1px solid #262b33; border-radius: 6px; padding: 6px 10px; }
-    .kpi-lbl { font-size: 10px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.7px; }
-    .kpi-val { font-size: 15px; font-weight: 700; color: #22c55e; font-family: Consolas, monospace; margin-top: 2px; }
-    .kpi-val.bad { color: #ef4444; }
 
-    .workspace { display: grid; grid-template-columns: 345px 1fr; gap: 10px; flex: 1; min-height: 0; }
-    .sidebar { overflow-y: auto; padding-right: 2px; display: flex; flex-direction: column; gap: 7px; }
-    .sidebar::-webkit-scrollbar { width: 5px; }
-    .sidebar::-webkit-scrollbar-thumb { background: #262b33; border-radius: 3px; }
+    .shell { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 6px; gap: 6px; background: var(--bg); }
 
-    .telemetry-card { background: #15181e; border: 1px solid #262b33; border-radius: 6px; padding: 10px; }
-    .telemetry-card-header {
-      font-size: 10.5px; font-weight: 700; color: #22c55e; text-transform: uppercase;
-      letter-spacing: 0.8px; margin-bottom: 7px; border-bottom: 1px solid #262b33; padding-bottom: 4px;
+    /* Top Bar with Filleted Tab Box */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 5px 10px; flex-shrink: 0;
     }
-    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+    .tb-group { display: flex; align-items: center; gap: 5px; }
+    .tb-btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .tb-btn:hover { border-color: var(--accent); }
+    .tb-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
+    .tb-btn.primary:hover { background: var(--accent-hover); }
+
+    /* Filleted Cornered Tab Box at Top */
+    .tab-pill-box {
+      display: flex; align-items: center; gap: 4px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 3px;
+    }
+    .top-tab {
+      background: transparent; color: var(--muted); border: none;
+      border-radius: 7px; padding: 5px 14px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .top-tab:hover { color: var(--text); }
+    .top-tab.active {
+      background: var(--accent); color: var(--accent-fg); font-weight: 700;
+    }
+
+    .frame-pill-box {
+      display: inline-flex; align-items: center; gap: 2px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px;
+    }
+    .frame-pill-lbl {
+      font-size: 10px; color: var(--muted); font-weight: 600; padding: 0 6px;
+    }
+    .frame-btn {
+      background: transparent; color: var(--muted); border: none; border-radius: 5px;
+      padding: 3px 8px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+    }
+    .frame-btn:hover { color: var(--text); }
+    .frame-btn.active { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+
+    .status-pill {
+      padding: 4px 10px; border-radius: 7px; font-size: 11px; font-weight: 700;
+      font-family: Consolas, monospace; background: rgba(34,197,94,0.14); color: #22c55e;
+      border: 1px solid rgba(34,197,94,0.45); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .status-pill.bad {
+      background: rgba(239,68,68,0.14); color: #ef4444; border-color: rgba(239,68,68,0.5);
+    }
+
+    /* Main Workspace */
+    .workspace { display: grid; grid-template-columns: 315px 1fr; gap: 6px; flex: 1; min-height: 0; }
+
+    /* Left Inspector */
+    .inspector {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .inspector::-webkit-scrollbar { width: 5px; }
+    .inspector::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .section { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .section:last-child { border-bottom: none; }
+    .sec-title {
+      font-size: 10.5px; font-weight: 700; color: var(--accent); text-transform: uppercase;
+      letter-spacing: 0.6px; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
     .field { margin-bottom: 6px; }
-    .field label { display: flex; justify-content: space-between; color: #9ca3af; font-size: 10.5px; margin-bottom: 2px; }
-    .field label b { color: #22c55e; font-family: Consolas, monospace; }
+    .field label {
+      display: flex; justify-content: space-between; align-items: center;
+      color: var(--muted); font-size: 10.5px; margin-bottom: 2px;
+    }
+    .field label b { color: var(--text); font-family: Consolas, monospace; }
     input[type="number"], input[type="text"], select {
-      width: 100%; background: #0b0d10; color: #e6edf3; border: 1px solid #2d333b;
-      border-radius: 4px; padding: 4px 6px; font-size: 11.5px; font-family: Consolas, monospace;
+      width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 6px; font-size: 11.5px; font-family: Consolas, monospace;
     }
-    input[type="range"] { width: 100%; accent-color: #22c55e; }
-
-    .btn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-    .btn {
-      background: #1f242c; color: #e6edf3; border: 1px solid #30363d;
-      border-radius: 5px; padding: 5px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+    input[type="number"]:focus, input[type="text"]:focus, select:focus {
+      outline: none; border-color: var(--accent);
     }
-    .btn:hover { border-color: #22c55e; background: #262c36; }
-    .btn-primary { background: #16a34a; border-color: #16a34a; color: #ffffff; }
-    .btn-primary:hover { background: #15803d; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
 
-    .obs-list { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; margin-top: 6px; }
-    .obs-item {
-      display: grid; grid-template-columns: 1fr 56px 52px 26px; gap: 4px; align-items: center;
-      background: #0b0d10; border: 1px solid #262b33; border-radius: 4px; padding: 3px;
+    .link-btn {
+      background: transparent; color: var(--accent); border: none; padding: 0;
+      font-size: 10.5px; cursor: pointer; font-weight: 600;
     }
-    .obs-del { background: #7f1d1d; color: #fff; border: none; border-radius: 3px; padding: 3px; cursor: pointer; font-weight: 700; }
+    .link-btn:hover { text-decoration: underline; }
+    .sub-note { font-size: 10.5px; color: var(--muted); font-family: Consolas, monospace; margin-top: 2px; }
 
+    .obs-list { display: flex; flex-direction: column; gap: 4px; max-height: 130px; overflow-y: auto; margin-top: 5px; }
+    .obs-row {
+      display: grid; grid-template-columns: 1fr 52px 48px 24px; gap: 4px; align-items: center;
+      background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px;
+    }
+    .obs-del {
+      background: rgba(239,68,68,0.18); color: #ef4444; border: 1px solid rgba(239,68,68,0.4);
+      border-radius: 4px; padding: 3px 0; cursor: pointer; font-weight: 700;
+    }
+    .obs-del:hover { background: #ef4444; color: #fff; }
+
+    /* Right Main Area */
     .main-area {
-      background: #15181e; border: 1px solid #262b33; border-radius: 6px;
-      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
     }
-    .tabs-bar { display: flex; align-items: center; background: #101318; border-bottom: 1px solid #262b33; padding: 0 10px; gap: 4px; }
-    .tab-btn {
-      background: transparent; color: #8b949e; border: none; border-bottom: 3px solid transparent;
-      padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+    .metrics-bar {
+      height: 30px; flex-shrink: 0; background: var(--surface-2); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
+      font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
     }
-    .tab-btn.active { color: #22c55e; border-bottom-color: #22c55e; background: #15181e; }
-    .tab-pane { display: none; flex: 1; min-height: 0; }
-    .tab-pane.active { display: flex; flex-direction: column; }
+    .metrics-bar b { color: var(--text); }
 
-    #map { width: 100%; flex: 1; min-height: 220px; }
-    .graph-wrap {
-      height: 280px; flex-shrink: 0; border-top: 1px solid #262b33; background: #101318;
-      display: flex; flex-direction: column; padding: 6px 10px; gap: 3px;
-    }
-    .graph-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
-    #terrPlot { width: 100%; flex: 1; min-height: 0; }
+    .tab-view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+    .tab-view.active { display: flex; }
 
-    .tbl-wrap { padding: 12px; overflow: auto; flex: 1; }
-    table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 12px; }
-    th { text-align: left; color: #22c55e; padding: 8px; border-bottom: 1px solid #2d333b; background: #101318; }
-    td { padding: 8px; border-bottom: 1px solid #262b33; }
+    #map { width: 100%; flex: 1; min-height: 160px; background: var(--bg); }
+    .h-splitter {
+      height: 5px; flex-shrink: 0; background: var(--surface-2); border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border); cursor: ns-resize;
+    }
+    .h-splitter:hover { background: var(--accent); }
+
+    .graph-dock {
+      height: 280px; min-height: 140px; max-height: 70vh; flex-shrink: 0;
+      background: var(--plot-bg); display: flex; flex-direction: column;
+    }
+    #terrPlot, #terrPlotFull { width: 100%; flex: 1; min-height: 0; }
+
+    .tbl-scroll { flex: 1; overflow: auto; padding: 8px; }
+    table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 11.5px; }
+    th {
+      position: sticky; top: 0; text-align: left; color: var(--accent); background: var(--surface-2);
+      padding: 7px 8px; border-bottom: 1px solid var(--border); font-weight: 700;
+    }
+    td { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); }
+    tr:hover { background: var(--surface-2); }
+
+    .wp-pin {
+      width: 22px; height: 22px; border-radius: 50%; background: #eab308; color: #0f172a;
+      border: 2px solid #ffffff; font-family: Consolas, monospace; font-size: 10.5px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.75);
+    }
+    .wp-pin.mission { background: #0284c7; color: #ffffff; border-color: #e0f2fe; }
+    .wp-pin.takeoff { background: #10b981; color: #ffffff; border-color: #ffffff; }
+    .wp-pin.loiter { background: #f97316; color: #ffffff; border-color: #ffffff; }
+    .wp-pin.land { background: #ef4444; color: #ffffff; border-color: #ffffff; width: 24px; height: 24px; }
+    .wp-pin.selected, .obs-pin.selected { outline: 3px solid #ffffff; box-shadow: 0 0 10px #22c55e; transform: scale(1.15); }
+
+    /* Bottom Dock Switcher */
+    .dock-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 4px 10px; flex-shrink: 0;
+    }
+    .dock-pills {
+      display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px;
+    }
+    .dock-tab {
+      background: transparent; color: var(--muted); border: none; border-radius: 5px;
+      padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .dock-tab.active { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+    .dock-pane { display: none; flex: 1; min-height: 0; flex-direction: column; }
+    .dock-pane.active { display: flex; }
+
+    /* Custom Map Right-Click Context Menu */
+    .ctx-menu {
+      position: fixed; z-index: 2000; display: none; min-width: 200px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.65); padding: 4px;
+    }
+    .ctx-item {
+      padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 11.5px; color: var(--text);
+    }
+    .ctx-item:hover { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+    .ctx-item.danger:hover { background: #ef4444; color: #ffffff; }
+    .ctx-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+
+    /* Runway Edit Leaflet Popup */
+    .rwy-popup .leaflet-popup-content-wrapper,
+    .rwy-popup .leaflet-popup-tip {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    }
+    .rwy-pop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+    .rwy-pop-grid label { display: block; font-size: 10px; color: var(--muted); margin-bottom: 2px; }
+
+    /* Small Compass & Wind Overlay on Map */
+    .compass-box {
+      position: absolute; bottom: 12px; left: 12px; z-index: 900; pointer-events: none;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45); opacity: 0.92;
+    }
+    .compass-lbl {
+      font-family: Consolas, monospace; font-size: 10px; color: var(--text);
+      text-align: center; line-height: 1.3;
+    }
+
+    /* Map Distance Measure Pill */
+    .measure-bar {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 920;
+      display: none; align-items: center; gap: 8px;
+      background: var(--surface); border: 1px solid #38bdf8; border-radius: 8px;
+      padding: 4px 10px; font-family: Consolas, monospace; font-size: 11px; color: var(--text);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+    }
+    .measure-bar.active { display: flex; }
+    .analysis-pop {
+      position: fixed; top: 52px; right: 16px; width: 415px; z-index: 2100; display: none;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.72); overflow: hidden;
+    }
+    .analysis-pop.open { display: block; }
+    .analysis-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      padding: 9px 14px; font-weight: 700; font-size: 13px; color: var(--accent);
+    }
+    .analysis-body {
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+      font-family: Consolas, monospace; font-size: 12.5px;
+    }
+    .an-grp { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .an-grp:last-child { border-bottom: none; padding-bottom: 0; }
+    .an-row { display: flex; justify-content: space-between; margin: 2px 0; }
+    .an-row span { color: var(--muted); }
+    .an-row b { color: var(--text); }
   </style>
 </head>
 <body>
-  <div class="app-shell">
-    <div class="kpi-strip">
-      <div class="kpi-card"><div class="kpi-lbl">Glide Slope Angle</div><div class="kpi-val" id="hudSlope">7.5° (7.6:1)</div></div>
-      <div class="kpi-card"><div class="kpi-lbl">Target Sink Rate</div><div class="kpi-val" id="hudSink">2.10 m/s</div></div>
-      <div class="kpi-card"><div class="kpi-lbl">Approach Distance</div><div class="kpi-val" id="hudDist">381 m</div></div>
-      <div class="kpi-card"><div class="kpi-lbl">Min Clearance</div><div class="kpi-val" id="hudClr">CLEAR</div></div>
+  <div class="shell">
+    <!-- TOP BAR -->
+    <div class="topbar">
+      <div class="tb-group">
+        <button class="tb-btn" onclick="loadBin()">Load .bin</button>
+        <button class="tb-btn" onclick="importWps()">Import WPs</button>
+        <button class="tb-btn primary" onclick="exportWps()">Export WPs</button>
+        <button class="tb-btn" onclick="saveSite()">Save</button>
+        <button class="tb-btn" onclick="loadSite()">Load</button>
+        <button class="tb-btn" onclick="fetchDem()">DEM</button>
+        <div class="frame-pill-box" title="Global Altitude Frame (Relative / Absolute / Terrain)">
+          <span class="frame-pill-lbl">ALT</span>
+          <button class="frame-btn active" id="fb_3" onclick="applyFrameAll(3)">Rel</button>
+          <button class="frame-btn" id="fb_0" onclick="applyFrameAll(0)">Abs</button>
+          <button class="frame-btn" id="fb_10" onclick="applyFrameAll(10)">Terrain</button>
+        </div>
+      </div>
+
+      <!-- FILLETED CORNERED TAB BOX -->
+      <div class="tab-pill-box">
+        <button class="top-tab active" onclick="showTab(0)">Flight Map</button>
+        <button class="top-tab" onclick="showTab(1)">Elevation Profile</button>
+        <button class="top-tab" onclick="showTab(2)">Mission Waypoints</button>
+      </div>
+
+      <div class="tb-group">
+        <button class="tb-btn" id="measureBtn" onclick="toggleMeasure()">Measure</button>
+        <button class="tb-btn" id="analysisBtn" onclick="toggleAnalysis()">Landing Analysis</button>
+        <button class="tb-btn" id="themeBtn" onclick="toggleTheme()">Light Mode</button>
+        <div class="status-pill" id="statusPill">CLEAR</div>
+      </div>
     </div>
 
     <div class="workspace">
-      <div class="sidebar">
-        <div class="btn-row">
-          <button class="btn" onclick="loadBin()">Load .bin</button>
-          <button class="btn" onclick="importWps()">Import .waypoints</button>
-          <button class="btn btn-primary" onclick="exportWps()">Export .waypoints</button>
-        </div>
-        <div class="btn-row">
-          <button class="btn" onclick="saveSite()">Save Site</button>
-          <button class="btn" onclick="loadSite()">Load Site</button>
-          <button class="btn" onclick="fetchDem()">Refresh DEM</button>
-        </div>
-
-        <div class="telemetry-card">
-          <div class="telemetry-card-header">1. Touchdown &amp; Heading (RJ Default)</div>
-          <div class="row2">
-            <div class="field"><label>TD Lat</label><input type="number" id="latIn" step="0.0001" value="8.310135" onchange="sendParams(true)" /></div>
-            <div class="field"><label>TD Lon</label><input type="number" id="lonIn" step="0.0001" value="77.312994" onchange="sendParams(true)" /></div>
+      <!-- LEFT INSPECTOR -->
+      <div class="inspector">
+        <div class="section">
+          <div class="sec-title">
+            <span>Touchdown &amp; Runway</span>
+            <button class="link-btn" onclick="bestHdg()">Auto-Best Hdg</button>
+          </div>
+          <div class="field" style="display:flex;gap:5px;">
+            <input type="text" id="jumpIn" placeholder="Jump to Lat, Lon" onkeydown="if(event.key==='Enter')jumpToCoords()" />
+            <button class="tb-btn" style="padding:4px 9px;" onclick="jumpToCoords()">Go</button>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>Touchdown Lat</label><input type="number" id="latIn" step="0.0001" value="8.310135" onchange="sendParams(true)" /></div>
+            <div class="field"><label>Touchdown Lon</label><input type="number" id="lonIn" step="0.0001" value="77.312994" onchange="sendParams(true)" /></div>
           </div>
           <div class="field">
-            <label>Landing Direction <b id="hdgLbl">090°</b></label>
+            <label>Landing Heading <b id="hdgLbl">090°</b></label>
             <input type="range" id="hdgIn" min="0" max="359" value="90" oninput="onHdgSlide(this.value)" onchange="sendParams(true)" />
           </div>
+          <div class="grid2">
+            <div class="field"><label>Runway Length (m)</label><input type="number" id="rwyLenIn" step="10" min="20" value="100" onchange="sendParams(false)" /></div>
+            <div class="field"><label>Runway Width (m)</label><input type="number" id="rwyWIn" step="2" min="4" value="20" onchange="sendParams(false)" /></div>
+          </div>
+          <div class="field"><label>Corridor Half-Width (m)</label><input type="number" id="corrWIn" step="10" min="15" value="60" onchange="sendParams(false)" /></div>
         </div>
 
-        <div class="telemetry-card">
-          <div class="telemetry-card-header">2. TECS &amp; Glide Slope</div>
-          <div class="row2">
+        <div class="section">
+          <div class="sec-title">TECS Glide &amp; Wind</div>
+          <div class="grid2">
             <div class="field">
               <label>Glide Mode</label>
               <select id="glideMode" onchange="onGlideModeChange()">
-                <option value="tecs">Auto (0.7×SINK_MAX)</option>
-                <option value="angle">Custom Angle (°)</option>
+                <option value="tecs">TECS (0.7×Sink)</option>
+                <option value="angle">Custom Angle</option>
               </select>
             </div>
             <div class="field">
-              <label>Glide Angle (°) <b id="slopeLbl">7.5°</b></label>
+              <label>Slope Angle (°) <b id="slopeLbl">7.5°</b></label>
               <input type="number" id="angleIn" step="0.5" min="2" max="25" value="7.5" disabled onchange="sendParams(false)" />
             </div>
           </div>
-          <div class="row2">
-            <div class="field"><label>LAND_ARSPD (m/s)</label><input type="number" id="arspdIn" step="0.5" value="16.0" onchange="sendParams(false)" /></div>
-            <div class="field"><label>SINK_MAX (m/s)</label><input type="number" id="smaxIn" step="0.2" value="3.0" onchange="sendParams(false)" /></div>
+          <div class="grid2">
+            <div class="field"><label>Airspeed (m/s)</label><input type="number" id="arspdIn" step="0.5" value="16.0" onchange="sendParams(false)" /></div>
+            <div class="field"><label>Max Sink (m/s)</label><input type="number" id="smaxIn" step="0.2" value="3.0" onchange="sendParams(false)" /></div>
           </div>
-          <div class="row3">
-            <div class="field"><label>Entry Δh (m)</label><input type="number" id="entryIn" step="5" value="50" onchange="sendParams(true)" /></div>
-            <div class="field"><label>Base (m)</label><input type="number" id="baseIn" step="5" value="0" onchange="sendParams(false)" /></div>
-            <div class="field"><label>Loiter R (m)</label><input type="number" id="loiterIn" step="5" value="60" onchange="sendParams(true)" /></div>
+          <div class="grid2">
+            <div class="field"><label>Entry Alt Δh (m)</label><input type="number" id="entryIn" step="5" value="50" onchange="sendParams(true)" /></div>
+            <div class="field"><label>Touchdown Alt (m)</label><input type="number" id="baseIn" step="5" value="0" onchange="sendParams(false)" /></div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>Wind Speed (m/s)</label><input type="number" id="windSpdIn" step="0.5" min="0" value="0" onchange="sendParams(true)" /></div>
+            <div class="field"><label>Wind From (°)</label><input type="number" id="windDirIn" step="5" min="0" max="359" value="90" onchange="sendParams(true)" /></div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>Flare Alt (m)</label><input type="number" id="flareAltIn" step="0.5" min="0.5" value="3.0" onchange="sendParams(false)" /></div>
+            <div class="field"><label>Flare Sec (s)</label><input type="number" id="flareSecIn" step="0.5" min="0.5" value="2.0" onchange="sendParams(false)" /></div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>TECS_PITCH_MIN (°)</label><input type="number" id="pitchMinIn" step="1" max="-5" min="-45" value="-15" onchange="sendParams(false)" /></div>
+            <div class="field">
+              <label>RNGFND_LANDING</label>
+              <select id="rngfndIn" onchange="sendParams(false)">
+                <option value="0">0 (Baro ±2m)</option>
+                <option value="1">1 (LiDAR ±0.3m)</option>
+              </select>
+            </div>
+          </div>
+          <div class="sub-note" id="windInfo">GS: 16.0 m/s · HW: +0.0 · XW: 0.0</div>
+        </div>
+
+        <div class="section">
+          <div class="sec-title">Traffic Pattern</div>
+          <div class="grid2">
+            <div class="field">
+              <label>Pattern Type</label>
+              <select id="patternMode" onchange="onPatternChange()">
+                <option value="straight">Straight-In</option>
+                <option value="left">Left Traffic</option>
+                <option value="right">Right Traffic</option>
+              </select>
+            </div>
+            <div class="field"><label>Pattern Offset (m)</label><input type="number" id="patternWIn" step="10" min="50" value="150" disabled onchange="sendParams(false)" /></div>
+          </div>
+          <div class="grid2">
+            <div class="field">
+              <label>Entry Mode</label>
+              <select id="entryModeIn" onchange="sendParams(true)">
+                <option value="1">Loiter-to-Alt</option>
+                <option value="0">Direct (No Loiter)</option>
+              </select>
+            </div>
+            <div class="field"><label>Loiter Radius (m)</label><input type="number" id="loiterIn" step="5" value="60" onchange="sendParams(true)" /></div>
           </div>
         </div>
 
-        <div class="telemetry-card">
-          <div class="telemetry-card-header">3. Surrounding Height &amp; Obstacles</div>
-          <div class="row2">
-            <div class="field"><label>Surrounding (Trees/House m)</label><input type="number" id="surrIn" step="2" min="0" value="0" onchange="sendParams(false)" /></div>
+        <div class="section">
+          <div class="sec-title">
+            <span>Surveyed Obstacles</span>
+            <button class="link-btn" style="color:#ef4444;" onclick="clearAllObs()">Clear All</button>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>Canopy Height (m)</label><input type="number" id="surrIn" step="2" min="0" value="0" onchange="sendParams(false)" /></div>
             <div class="field"><label>Safety Margin (m)</label><input type="number" id="marginIn" step="5" value="15" onchange="sendParams(false)" /></div>
           </div>
-          <div class="row3">
+          <div class="grid2">
             <div class="field">
-              <label>Map Click</label>
+              <label>Map Click (Ctrl=Obs)</label>
               <select id="clickMode">
+                <option value="wp" selected>Add Mission WP</option>
                 <option value="obs">Add Obstacle</option>
-                <option value="td">Set Touchdown</option>
+                <option value="td">Move Touchdown</option>
               </select>
             </div>
             <div class="field">
-              <label>Type</label>
+              <label>Obstacle Type</label>
               <select id="obsType">
                 <option value="Tree">Tree</option>
-                <option value="House">House</option>
+                <option value="House">Building</option>
                 <option value="Tower">Tower</option>
                 <option value="Obs">Custom</option>
               </select>
             </div>
-            <div class="field"><label>H / R (m)</label>
-              <div style="display:flex;gap:3px;">
-                <input type="number" id="obsH" value="20" style="width:50%" />
-                <input type="number" id="obsR" value="25" style="width:50%" />
-              </div>
-            </div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>Height AGL (m)</label><input type="number" id="obsH" value="20" step="2" /></div>
+            <div class="field"><label>Radius (m)</label><input type="number" id="obsR" value="25" step="5" /></div>
           </div>
           <div class="obs-list" id="obsList"></div>
         </div>
       </div>
 
+      <!-- RIGHT MAIN AREA -->
       <div class="main-area">
-        <div class="tabs-bar">
-          <button class="tab-btn active" onclick="showTab(0)">1. Map &amp; Terrain / Clearance Graph</button>
-          <button class="tab-btn" onclick="showTab(1)">2. Waypoints (.waypoints)</button>
+        <div class="metrics-bar">
+          <div>
+            Slope: <b id="hudSlope">7.5° (7.6:1)</b> &nbsp;|&nbsp;
+            Sink: <b id="hudSink">2.10 m/s</b> &nbsp;|&nbsp;
+            Approach: <b id="hudDist">381 m</b> &nbsp;|&nbsp;
+            TD Elev: <b id="hudMsl">0 m MSL</b> &nbsp;|&nbsp;
+            Clearance: <b id="hudClr">+35.0 m</b>
+          </div>
+          <span id="demBadge">DEM: Pending</span>
         </div>
 
-        <div class="tab-pane active" id="tab-0">
-          <div id="map"></div>
-          <div class="graph-wrap">
-            <div class="graph-hdr">
-              <span id="terrTitle" style="font-weight:700;color:#22c55e;">Terrain, Surrounding Obstacles &amp; Clearance Profile</span>
-              <span style="color:#8b949e;font-family:Consolas,monospace;">Left (-D Entry) → Right (0 m Touchdown)</span>
+        <!-- TAB 0: MAP + SWITCHABLE BOTTOM DOCK (GRAPH / WAYPOINTS) -->
+        <div class="tab-view active" id="view-0">
+          <div style="position:relative;flex:1;min-height:160px;display:flex;flex-direction:column;">
+            <div id="map" style="flex:1;"></div>
+            <div class="measure-bar" id="measureBar">
+              <span id="measureTxt">Measure: Click points on map</span>
+              <button class="tb-btn" style="padding:2px 7px;font-size:10px;" onclick="clearMeasure()">Clear</button>
+              <button class="tb-btn" style="padding:2px 7px;font-size:10px;" onclick="toggleMeasure()">Done</button>
             </div>
-            <div id="terrPlot"></div>
+            <div class="compass-box" id="compassBox">
+              <svg id="compassSvg" width="82" height="82" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="44" fill="none" stroke="var(--border)" stroke-width="2" />
+                <circle cx="50" cy="50" r="34" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,3" />
+                <text x="50" y="14" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace" font-weight="700">N</text>
+                <text x="88" y="53" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">E</text>
+                <text x="50" y="94" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">S</text>
+                <text x="12" y="53" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">W</text>
+                <!-- Landing Heading Needle (Green) -->
+                <g id="cmpHdg" transform="rotate(90 50 50)">
+                  <line x1="50" y1="50" x2="50" y2="18" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" />
+                  <polygon points="50,13 46,22 54,22" fill="#22c55e" />
+                </g>
+                <!-- Wind FROM Needle (Cyan, points from wind origin toward center) -->
+                <g id="cmpWind" transform="rotate(90 50 50)">
+                  <line x1="50" y1="15" x2="50" y2="42" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="3,2" />
+                  <polygon points="50,45 46,37 54,37" fill="#38bdf8" />
+                </g>
+                <circle cx="50" cy="50" r="3.5" fill="var(--text)" />
+              </svg>
+              <div class="compass-lbl" id="compassLbl">
+                <span style="color:#22c55e;">HDG 090°</span><br />
+                <span style="color:#38bdf8;">WND 0.0 m/s @ 090°</span>
+              </div>
+            </div>
+          </div>
+          <div class="h-splitter" id="hSplitter" title="Drag to resize map / bottom panel"></div>
+          <div class="graph-dock" id="graphDock">
+            <div class="dock-hdr">
+              <div class="dock-pills">
+                <button class="dock-tab active" onclick="showBottomTab(0)">Elevation &amp; Clearance</button>
+                <button class="dock-tab" onclick="showBottomTab(1)">Waypoints</button>
+              </div>
+              <span style="font-size:10.5px;color:var(--muted);font-family:Consolas,monospace;">Click: Add WP · Ctrl+Click: Add Obstacle · Right-Click: Menu · Del: Remove</span>
+            </div>
+            <div class="dock-pane active" id="dock-0">
+              <div id="terrPlot"></div>
+            </div>
+            <div class="dock-pane" id="dock-1" style="background:var(--surface);">
+              <div class="tbl-scroll" id="dockWpHost"></div>
+            </div>
           </div>
         </div>
 
-        <div class="tab-pane" id="tab-1">
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Seq</th><th>Command</th><th>Alt (m AGL)</th><th>Radius (m)</th><th>Latitude</th><th>Longitude</th></tr></thead>
+        <!-- TAB 1: FULL-SCREEN RED/GREEN TERRAIN GRAPH -->
+        <div class="tab-view" id="view-1">
+          <div id="terrPlotFull"></div>
+        </div>
+
+        <!-- TAB 2: WAYPOINTS TABLE -->
+        <div class="tab-view" id="view-2">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);gap:8px;flex-wrap:wrap;">
+            <span id="wpSummary" style="font-family:Consolas,monospace;color:var(--muted);">QGC WPL 110 — Unified Mission + Auto-Land</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:10.5px;color:var(--muted);">Alt Frame:</span>
+              <select id="globalFrame" style="width:108px;padding:3px 5px;" onchange="applyFrameAll()">
+                <option value="3">Relative (3)</option>
+                <option value="0">Absolute (0)</option>
+                <option value="10">Terrain (10)</option>
+              </select>
+              <button class="tb-btn" onclick="applyFrameAll()" title="Apply selected frame to ALL Mission & Auto-Land waypoints">Apply All</button>
+              <span style="font-size:10.5px;color:var(--muted);">| Hold:</span>
+              <select id="holdCmd" style="width:132px;padding:3px 5px;">
+                <option value="18">Loiter Turns (18)</option>
+                <option value="31">Loiter to Alt (31)</option>
+                <option value="19">Loiter Time (19)</option>
+                <option value="17">Loiter Unlim (17)</option>
+              </select>
+              <input type="number" id="holdP1" value="2" step="1" min="0" style="width:48px;padding:3px 5px;" title="Loiter Turns (cmd 18) or Seconds (cmd 19) — P1" />
+              <input type="number" id="holdRad" value="60" step="10" style="width:54px;padding:3px 5px;" title="Hold Radius (m, negative=CCW)" />
+              <button class="tb-btn" onclick="addHoldAt(-1)">+ Add Hold</button>
+              <button class="tb-btn" onclick="clearMission()">Clear Mission</button>
+              <button class="tb-btn primary" onclick="copyWpl()">Copy WPL 110</button>
+            </div>
+          </div>
+          <div class="tbl-scroll" id="fullWpHost">
+            <table id="wpTable">
+              <thead>
+                <tr>
+                  <th>Seq</th><th>Phase</th><th>Command</th><th>Frame</th><th>Alt (m)</th><th>P1 / Turns</th><th>Radius (m)</th>
+                  <th>Grad %</th><th>Dist (m)</th><th>Bearing</th><th>Latitude</th><th>Longitude</th><th>Actions</th>
+                </tr>
+              </thead>
               <tbody id="wpBody"></tbody>
             </table>
           </div>
@@ -209,16 +563,44 @@
     </div>
   </div>
 
+  <!-- LANDING ANALYSIS COMPUTED POPUP -->
+  <div class="analysis-pop" id="analysisPop">
+    <div class="analysis-hdr">
+      <span>Computed Landing &amp; Dispersion</span>
+      <button class="tb-btn" style="padding:1px 7px;" onclick="toggleAnalysis()">×</button>
+    </div>
+    <div class="analysis-body" id="analysisBody"></div>
+  </div>
+
+  <!-- RIGHT-CLICK CONTEXT MENU -->
+  <div class="ctx-menu" id="mapCtxMenu">
+    <div class="ctx-item" onclick="ctxAction('wp')">Add Mission Waypoint Here</div>
+    <div class="ctx-item" onclick="ctxAction('obs')">Add Obstacle Here</div>
+    <div class="ctx-item" onclick="ctxAction('td')">Set Landing Point (Touchdown) Here</div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item danger" onclick="ctxAction('clear_wp')">Clear All Waypoints</div>
+    <div class="ctx-item danger" onclick="ctxAction('clear_obs')">Clear All Obstacles</div>
+  </div>
+
   <script>
-    const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
-    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 });
-    const map = L.map("map", { center: [8.310135, 77.312994], zoom: 16, layers: [sat] });
-    L.control.layers({ "Satellite": sat, "Street Map": osm }).addTo(map);
+    const gHybrid = L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", { maxNativeZoom: 18, maxZoom: 18 });
+    const gSat = L.tileLayer("https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxNativeZoom: 18, maxZoom: 18 });
+    const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 17, maxZoom: 18 });
+    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxNativeZoom: 18, maxZoom: 18 });
+
+    const map = L.map("map", { center: [8.310135, 77.312994], zoom: 16, maxZoom: 18, layers: [esriSat] });
+    L.control.layers({ "Esri Satellite": esriSat, "Google Hybrid": gHybrid, "Google Satellite": gSat, "OpenStreetMap": osm }).addTo(map);
 
     const planLayer = L.layerGroup().addTo(map);
+    const measureLayer = L.layerGroup().addTo(map);
+    let measureMode = false;
+    let measurePts = [];
     let bridge = null;
     let lastData = null;
     let activeTab = 0;
+    let bottomTab = 0;
+    let selectedItem = null; // { type: "wp" | "obs", idx: number }
+    let ctxLatLng = null;
 
     if (typeof QWebChannel !== "undefined") {
       new QWebChannel(qt.webChannelTransport, function(ch) {
@@ -228,11 +610,29 @@
     }
 
     map.on("click", e => {
+      hideCtxMenu();
+      if (measureMode) {
+        addMeasurePoint(e.latlng);
+        return;
+      }
       const mode = document.getElementById("clickMode").value;
+      if (e.originalEvent.ctrlKey) {
+        if (bridge) {
+          bridge.addObstacle(
+            e.latlng.lat, e.latlng.lng,
+            parseFloat(document.getElementById("obsH").value),
+            parseFloat(document.getElementById("obsR").value),
+            document.getElementById("obsType").value
+          );
+        }
+        return;
+      }
       if (mode === "td") {
         document.getElementById("latIn").value = e.latlng.lat.toFixed(6);
         document.getElementById("lonIn").value = e.latlng.lng.toFixed(6);
         sendParams(true);
+      } else if (mode === "wp" && bridge) {
+        bridge.addMissionWp(e.latlng.lat, e.latlng.lng);
       } else if (bridge) {
         bridge.addObstacle(
           e.latlng.lat, e.latlng.lng,
@@ -243,22 +643,251 @@
       }
     });
 
-    function showTab(i) {
-      activeTab = i;
-      document.querySelectorAll(".tab-btn").forEach((el, idx) => el.classList.toggle("active", idx === i));
-      document.querySelectorAll(".tab-pane").forEach((el, idx) => el.classList.toggle("active", idx === i));
-      if (i === 0) {
-        setTimeout(() => { map.invalidateSize(); if (lastData) drawTerrain(lastData); }, 40);
+    map.on("contextmenu", e => {
+      e.originalEvent.preventDefault();
+      ctxLatLng = e.latlng;
+      const menu = document.getElementById("mapCtxMenu");
+      menu.style.display = "block";
+      menu.style.left = Math.min(window.innerWidth - 210, e.originalEvent.clientX) + "px";
+      menu.style.top = Math.min(window.innerHeight - 170, e.originalEvent.clientY) + "px";
+    });
+    window.addEventListener("click", e => {
+      if (!e.target.closest("#mapCtxMenu")) hideCtxMenu();
+    });
+    function hideCtxMenu() { document.getElementById("mapCtxMenu").style.display = "none"; }
+
+    function ctxAction(act) {
+      hideCtxMenu();
+      if (act === "wp" && ctxLatLng && bridge) bridge.addMissionWp(ctxLatLng.lat, ctxLatLng.lng);
+      else if (act === "obs" && ctxLatLng && bridge) {
+        bridge.addObstacle(
+          ctxLatLng.lat, ctxLatLng.lng,
+          parseFloat(document.getElementById("obsH").value),
+          parseFloat(document.getElementById("obsR").value),
+          document.getElementById("obsType").value
+        );
+      } else if (act === "td" && ctxLatLng) {
+        document.getElementById("latIn").value = ctxLatLng.lat.toFixed(6);
+        document.getElementById("lonIn").value = ctxLatLng.lng.toFixed(6);
+        sendParams(true);
+      } else if (act === "clear_wp" && bridge) {
+        selectedItem = null;
+        bridge.clearMission();
+      } else if (act === "clear_obs" && bridge) {
+        selectedItem = null;
+        bridge.clearObstacles();
       }
     }
 
+    // Delete key removes selected waypoint or obstacle
+    window.addEventListener("keydown", e => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      const tag = (document.activeElement && document.activeElement.tagName) || "";
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (!selectedItem || !bridge) return;
+      e.preventDefault();
+      if (selectedItem.type === "wp") bridge.deleteMissionWp(selectedItem.idx);
+      else if (selectedItem.type === "obs") bridge.deleteObstacle(selectedItem.idx);
+      selectedItem = null;
+    });
+
+    function rwyNum(hdgDeg) {
+      let n = Math.round((((hdgDeg % 360) + 360) % 360) / 10);
+      if (n === 0 || n === 36) n = 36;
+      return String(n).padStart(2, "0");
+    }
+
+    function openRunwayPopup(latlng) {
+      if (!lastData) return;
+      const rn = rwyNum(lastData.hdg), rnOpp = rwyNum((lastData.hdg + 180) % 360);
+      const html = `
+        <div style="min-width:265px;font-family:'Segoe UI',sans-serif;font-size:12px;">
+          <div style="font-weight:700;font-size:13px;color:var(--accent);margin-bottom:6px;">Edit Runway RWY ${rn} / ${rnOpp}</div>
+          <div class="rwy-pop-grid">
+            <div><label>Heading (°)</label><input type="number" id="popHdg" min="0" max="359" step="5" value="${Math.round(lastData.hdg)}" /></div>
+            <div><label>Corridor ½W (m)</label><input type="number" id="popCorrW" min="15" step="10" value="${(lastData.corridor_w ?? 60).toFixed(0)}" /></div>
+            <div><label>Length (m)</label><input type="number" id="popRwyL" min="20" step="10" value="${(lastData.rwy_len ?? 100).toFixed(0)}" /></div>
+            <div><label>Width (m)</label><input type="number" id="popRwyW" min="4" step="2" value="${(lastData.rwy_w ?? 20).toFixed(0)}" /></div>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <button class="tb-btn primary" style="flex:1;padding:6px 10px;" onclick="applyRunwayPopup()">Apply</button>
+            <button class="tb-btn" style="padding:6px 10px;" onclick="bestHdg();map.closePopup();">Auto-Best</button>
+          </div>
+        </div>`;
+      L.popup({ className: "rwy-popup", maxWidth: 320 })
+        .setLatLng(latlng)
+        .setContent(html)
+        .openOn(map);
+    }
+
+    function applyRunwayPopup() {
+      const h = parseFloat(document.getElementById("popHdg").value);
+      const l = parseFloat(document.getElementById("popRwyL").value);
+      const w = parseFloat(document.getElementById("popRwyW").value);
+      const cw = parseFloat(document.getElementById("popCorrW").value);
+      if (!isNaN(h)) {
+        document.getElementById("hdgIn").value = ((Math.round(h) % 360) + 360) % 360;
+        document.getElementById("hdgLbl").textContent = String(document.getElementById("hdgIn").value).padStart(3, "0") + "°";
+      }
+      if (!isNaN(l)) document.getElementById("rwyLenIn").value = l;
+      if (!isNaN(w)) document.getElementById("rwyWIn").value = w;
+      if (!isNaN(cw)) document.getElementById("corrWIn").value = cw;
+      map.closePopup();
+      sendParams(true);
+    }
+
+    function selectItem(type, idx) {
+      selectedItem = { type, idx };
+      if (lastData) syncFromPython(lastData);
+    }
+
+    (function initSplitter() {
+      const sp = document.getElementById("hSplitter");
+      const dock = document.getElementById("graphDock");
+      let dragging = false, startY = 0, startH = 0;
+      sp.addEventListener("mousedown", e => {
+        dragging = true; startY = e.clientY; startH = dock.getBoundingClientRect().height;
+        document.body.style.cursor = "ns-resize";
+      });
+      window.addEventListener("mousemove", e => {
+        if (!dragging) return;
+        const nh = Math.max(140, Math.min(window.innerHeight * 0.70, startH + (startY - e.clientY)));
+        dock.style.height = nh + "px";
+        map.invalidateSize();
+        if (lastData && activeTab === 0 && typeof Plotly !== "undefined") Plotly.Plots.resize("terrPlot");
+      });
+      window.addEventListener("mouseup", () => {
+        if (!dragging) return;
+        dragging = false; document.body.style.cursor = "";
+      });
+    })();
+
+    function toggleMeasure() {
+      measureMode = !measureMode;
+      const btn = document.getElementById("measureBtn");
+      const bar = document.getElementById("measureBar");
+      btn.classList.toggle("primary", measureMode);
+      bar.classList.toggle("active", measureMode);
+      document.getElementById("map").style.cursor = measureMode ? "crosshair" : "";
+      if (!measureMode) clearMeasure();
+    }
+
+    function clearMeasure() {
+      measurePts = [];
+      measureLayer.clearLayers();
+      document.getElementById("measureTxt").textContent = "Measure: Click points on map";
+    }
+
+    function addMeasurePoint(ll) {
+      measurePts.push(ll);
+      renderMeasure();
+    }
+
+    function renderMeasure() {
+      measureLayer.clearLayers();
+      const segLayer = L.layerGroup().addTo(measureLayer);
+      const drawSegments = () => {
+        segLayer.clearLayers();
+        if (measurePts.length >= 2) {
+          L.polyline(measurePts, { color: "#38bdf8", weight: 2.8, dashArray: "6,5" }).addTo(segLayer);
+        }
+        let total = 0, lastSeg = 0, lastBrg = 0;
+        measurePts.forEach((p, i) => {
+          if (i > 0) {
+            const prev = measurePts[i - 1];
+            const d = map.distance(prev, p);
+            total += d;
+            lastSeg = d;
+            const dLon = (p.lng - prev.lng) * Math.PI / 180;
+            const y = Math.sin(dLon) * Math.cos(p.lat * Math.PI / 180);
+            const x = Math.cos(prev.lat * Math.PI / 180) * Math.sin(p.lat * Math.PI / 180) -
+                      Math.sin(prev.lat * Math.PI / 180) * Math.cos(p.lat * Math.PI / 180) * Math.cos(dLon);
+            lastBrg = ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+            const mid = L.latLng((prev.lat + p.lat) / 2, (prev.lng + p.lng) / 2);
+            L.tooltip({ permanent: true, direction: "top" })
+              .setLatLng(mid)
+              .setContent(`${d.toFixed(1)} m · ${String(Math.round(lastBrg)).padStart(3, "0")}°`)
+              .addTo(segLayer);
+          }
+        });
+        const totStr = total >= 1000 ? `${(total / 1000).toFixed(2)} km (${total.toFixed(0)} m)` : `${total.toFixed(1)} m`;
+        document.getElementById("measureTxt").textContent =
+          measurePts.length < 2
+            ? "Measure: Click next point (drag points to adjust)..."
+            : `Total: ${totStr} | Last: ${lastSeg.toFixed(1)} m @ ${String(Math.round(lastBrg)).padStart(3, "0")}°`;
+      };
+
+      drawSegments();
+      measurePts.forEach((p, i) => {
+        const mk = L.marker(p, {
+          draggable: true,
+          icon: L.divIcon({
+            className: "",
+            html: `<div style="width:12px;height:12px;border-radius:50%;background:#38bdf8;border:2px solid #fff;box-shadow:0 1px 4px #000;cursor:grab;"></div>`,
+            iconSize: [12, 12], iconAnchor: [6, 6]
+          })
+        }).addTo(measureLayer);
+        mk.on("drag", ev => {
+          measurePts[i] = ev.target.getLatLng();
+          drawSegments();
+        });
+        mk.on("dragend", () => renderMeasure());
+      });
+    }
+
+    function toggleAnalysis() {
+      document.getElementById("analysisPop").classList.toggle("open");
+    }
+
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle("light");
+      document.getElementById("themeBtn").textContent = isLight ? "Dark Mode" : "Light Mode";
+      if (lastData) drawActiveGraphs(lastData);
+    }
+
+    function showTab(i) {
+      activeTab = i;
+      document.querySelectorAll(".top-tab").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      document.querySelectorAll(".tab-view").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      if (i === 2) {
+        document.getElementById("fullWpHost").appendChild(document.getElementById("wpTable"));
+      } else if (i === 0 && bottomTab === 1) {
+        document.getElementById("dockWpHost").appendChild(document.getElementById("wpTable"));
+      }
+      setTimeout(() => {
+        if (i === 0) map.invalidateSize();
+        if (lastData) drawActiveGraphs(lastData);
+      }, 30);
+    }
+
+    function showBottomTab(i) {
+      bottomTab = i;
+      document.querySelectorAll(".dock-tab").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      document.querySelectorAll(".dock-pane").forEach((el, idx) => el.classList.toggle("active", idx === i));
+      if (i === 1) {
+        document.getElementById("dockWpHost").appendChild(document.getElementById("wpTable"));
+      } else if (lastData) {
+        setTimeout(() => { Plotly.Plots.resize("terrPlot"); drawTerrain(lastData, "terrPlot"); }, 30);
+      }
+    }
+
+    function drawActiveGraphs(data) {
+      if (activeTab === 0 && bottomTab === 0) drawTerrain(data, "terrPlot");
+      if (activeTab === 1) drawTerrain(data, "terrPlotFull");
+    }
+
     function onHdgSlide(val) {
-      document.getElementById("hdgLbl").textContent = String(val).padStart(3, "0") + "°";
+      document.getElementById("hdgLbl").textContent = `${String(val).padStart(3, "0")}° (RWY ${rwyNum(Number(val))})`;
       sendParams(false);
     }
     function onGlideModeChange() {
       const custom = document.getElementById("glideMode").value === "angle";
       document.getElementById("angleIn").disabled = !custom;
+      sendParams(false);
+    }
+    function onPatternChange() {
+      const mode = document.getElementById("patternMode").value;
+      document.getElementById("patternWIn").disabled = (mode === "straight");
       sendParams(false);
     }
     function editObs(idx) {
@@ -271,6 +900,62 @@
       );
     }
     function delObs(idx) { if (bridge) bridge.deleteObstacle(idx); }
+    function clearAllObs() { if (bridge) bridge.clearObstacles(); }
+    function clearMission() { if (bridge) bridge.clearMission(); }
+    function updateFramePills(f) {
+      [3, 0, 10].forEach(v => {
+        const el = document.getElementById(`fb_${v}`);
+        if (el) el.classList.toggle("active", v === f);
+      });
+    }
+
+    function applyFrameAll(val) {
+      const f = parseInt(val !== undefined ? val : document.getElementById("globalFrame").value, 10);
+      document.getElementById("globalFrame").value = String(f);
+      updateFramePills(f);
+      if (bridge) bridge.setMissionFrameAll(f);
+    }
+    function editMissionWp(idx) {
+      if (!bridge) return;
+      bridge.updateMissionWp(
+        idx,
+        parseInt(document.getElementById(`wc_${idx}`).value, 10),
+        parseInt(document.getElementById(`wf_${idx}`).value, 10),
+        parseFloat(document.getElementById(`wa_${idx}`).value),
+        parseFloat(document.getElementById(`wp1_${idx}`).value),
+        parseFloat(document.getElementById(`wp2_${idx}`).value)
+      );
+    }
+    function delMissionWp(idx) { if (bridge) bridge.deleteMissionWp(idx); }
+    function moveMissionWp(idx, d) { if (bridge) bridge.moveMissionWpOrder(idx, d); }
+    function addHoldAt(idx) {
+      if (!bridge) return;
+      bridge.insertHoldAfter(
+        idx,
+        parseInt(document.getElementById("holdCmd").value, 10),
+        parseFloat(document.getElementById("holdP1").value),
+        parseFloat(document.getElementById("holdRad").value)
+      );
+    }
+    function bestHdg() { if (bridge) bridge.findBestHeading(); }
+    function jumpToCoords() {
+      const raw = document.getElementById("jumpIn").value.trim();
+      const m = raw.match(/(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/);
+      if (!m) return;
+      document.getElementById("latIn").value = parseFloat(m[1]).toFixed(6);
+      document.getElementById("lonIn").value = parseFloat(m[2]).toFixed(6);
+      sendParams(true);
+      map.setView([parseFloat(m[1]), parseFloat(m[2])], Math.max(map.getZoom(), 16));
+    }
+    function copyWpl() {
+      if (!lastData) return;
+      const combined = [...(lastData.mission_wps || []), ...(lastData.wps || [])];
+      const lines = ["QGC WPL 110", `0\t1\t0\t16\t0\t0\t0\t0\t${lastData.td[0].toFixed(7)}\t${lastData.td[1].toFixed(7)}\t${(lastData.td_msl ?? 0).toFixed(2)}\t1`];
+      combined.forEach(w => {
+        lines.push(`${w.seq}\t0\t${w.frame ?? 3}\t${w.cmd}\t${(w.p1 ?? 0).toFixed(1)}\t${(w.p2 ?? 0).toFixed(1)}\t${(w.p3 ?? 0).toFixed(1)}\t${(w.p4 ?? 0).toFixed(1)}\t${w.lat.toFixed(7)}\t${w.lon.toFixed(7)}\t${w.alt.toFixed(2)}\t1`);
+      });
+      navigator.clipboard.writeText(lines.join("\n") + "\n");
+    }
     function fetchDem() { if (bridge) bridge.requestDem(); }
     function loadBin() { if (bridge) bridge.loadBin(); }
     function importWps() { if (bridge) bridge.importWaypoints(); }
@@ -281,6 +966,7 @@
     function sendParams(fetchDemFlag) {
       if (!bridge) return;
       const customAngle = document.getElementById("glideMode").value === "angle" ? parseFloat(document.getElementById("angleIn").value) : -1.0;
+      const patMode = document.getElementById("patternMode").value;
       bridge.updateParams(JSON.stringify({
         lat: parseFloat(document.getElementById("latIn").value),
         lon: parseFloat(document.getElementById("lonIn").value),
@@ -293,6 +979,20 @@
         margin: parseFloat(document.getElementById("marginIn").value),
         surrounding_h: parseFloat(document.getElementById("surrIn").value),
         glide_angle: customAngle,
+        wind_spd: parseFloat(document.getElementById("windSpdIn").value),
+        wind_dir: parseFloat(document.getElementById("windDirIn").value),
+        pattern_on: patMode !== "straight",
+        pattern_side: patMode === "right" ? "right" : "left",
+        pattern_w: parseFloat(document.getElementById("patternWIn").value),
+        rwy_len: parseFloat(document.getElementById("rwyLenIn").value),
+        rwy_w: parseFloat(document.getElementById("rwyWIn").value),
+        corridor_w: parseFloat(document.getElementById("corrWIn").value),
+        flare_alt: parseFloat(document.getElementById("flareAltIn").value),
+        flare_sec: parseFloat(document.getElementById("flareSecIn").value),
+        rngfnd_landing: document.getElementById("rngfndIn").value === "1",
+        tecs_pitch_min: parseFloat(document.getElementById("pitchMinIn").value),
+        use_loiter: document.getElementById("entryModeIn").value === "1",
+        alt_frame: parseInt(document.getElementById("globalFrame").value, 10),
         fetch_dem: fetchDemFlag
       }));
     }
@@ -302,31 +1002,88 @@
       document.getElementById("latIn").value = data.td[0].toFixed(6);
       document.getElementById("lonIn").value = data.td[1].toFixed(6);
       document.getElementById("hdgIn").value = Math.round(data.hdg);
-      document.getElementById("hdgLbl").textContent = String(Math.round(data.hdg)).padStart(3, "0") + "°";
+      const rnMain = rwyNum(data.hdg), rnOpp = rwyNum((data.hdg + 180) % 360);
+      document.getElementById("hdgLbl").textContent = `${String(Math.round(data.hdg)).padStart(3, "0")}° (RWY ${rnMain})`;
       document.getElementById("arspdIn").value = data.arspd.toFixed(1);
       document.getElementById("smaxIn").value = data.smax.toFixed(1);
       document.getElementById("entryIn").value = data.entry.toFixed(0);
       document.getElementById("baseIn").value = data.base.toFixed(0);
       document.getElementById("loiterIn").value = data.loiter_radius.toFixed(0);
       document.getElementById("surrIn").value = data.surrounding_h.toFixed(0);
+      document.getElementById("windSpdIn").value = (data.wind_spd ?? 0).toFixed(1);
+      document.getElementById("windDirIn").value = Math.round(data.wind_dir ?? 90);
+      document.getElementById("rwyLenIn").value = (data.rwy_len ?? 100).toFixed(0);
+      document.getElementById("rwyWIn").value = (data.rwy_w ?? 20).toFixed(0);
+      document.getElementById("corrWIn").value = (data.corridor_w ?? 60).toFixed(0);
+      document.getElementById("flareAltIn").value = (data.flare_alt ?? 3.0).toFixed(1);
+      document.getElementById("flareSecIn").value = (data.flare_sec ?? 2.0).toFixed(1);
+      document.getElementById("pitchMinIn").value = (data.tecs_pitch_min ?? -15).toFixed(0);
+      document.getElementById("rngfndIn").value = data.rngfnd_landing ? "1" : "0";
+      document.getElementById("entryModeIn").value = (data.use_loiter !== false) ? "1" : "0";
+      document.getElementById("loiterIn").disabled = (data.use_loiter === false);
+      document.getElementById("globalFrame").value = String(data.alt_frame ?? 3);
+      updateFramePills(data.alt_frame ?? 3);
+      document.getElementById("patternWIn").value = (data.pattern_w ?? 150).toFixed(0);
+      const patVal = data.pattern_on ? (data.pattern_side === "right" ? "right" : "left") : "straight";
+      document.getElementById("patternMode").value = patVal;
+      document.getElementById("patternWIn").disabled = !data.pattern_on;
       document.getElementById("slopeLbl").textContent = `${data.slope_deg.toFixed(1)}°`;
       if (document.getElementById("glideMode").value !== "angle") {
         document.getElementById("angleIn").value = data.slope_deg.toFixed(1);
       }
 
+      const hw = data.headwind ?? 0, xw = data.crosswind ?? 0;
+      document.getElementById("windInfo").textContent =
+        `GS: ${(data.groundspeed ?? data.arspd).toFixed(1)} m/s · HW: ${hw >= 0 ? "+" : ""}${hw.toFixed(1)} · XW: ${xw.toFixed(1)}`;
+      const hdgDeg = Math.round(data.hdg);
+      const wndDir = Math.round(data.wind_dir ?? 90);
+      const wndSpd = (data.wind_spd ?? 0).toFixed(1);
+      document.getElementById("cmpHdg").setAttribute("transform", `rotate(${hdgDeg} 50 50)`);
+      document.getElementById("cmpWind").setAttribute("transform", `rotate(${wndDir} 50 50)`);
+      document.getElementById("compassLbl").innerHTML =
+        `<span style="color:#22c55e;">HDG ${String(hdgDeg).padStart(3, "0")}°</span><br /><span style="color:#38bdf8;">WND ${wndSpd} m/s @ ${String(wndDir).padStart(3, "0")}°</span>`;
       document.getElementById("hudSlope").textContent = `${data.slope_deg.toFixed(1)}° (${data.glide_ratio.toFixed(1)}:1)`;
       document.getElementById("hudSink").textContent = `${data.target_sink.toFixed(2)} m/s`;
       document.getElementById("hudDist").textContent = `${data.approach_dist.toFixed(0)} m`;
-      const clrEl = document.getElementById("hudClr");
-      const conflict = data.conflict_msg.includes("CONFLICT") || data.conflict_msg.includes("<");
-      clrEl.textContent = conflict ? `CONFLICT (${data.min_clear.toFixed(1)}m)` : `CLEAR (+${data.min_clear.toFixed(1)}m)`;
-      clrEl.className = "kpi-val" + (conflict ? " bad" : "");
+      document.getElementById("hudMsl").textContent = `${data.td_msl.toFixed(0)} m MSL`;
+      document.getElementById("hudClr").textContent = `${data.min_clear >= 0 ? "+" : ""}${data.min_clear.toFixed(1)} m`;
+      document.getElementById("demBadge").textContent = data.dem_src;
 
-      document.getElementById("terrTitle").textContent =
-        `Terrain & Clearance (${data.slope_deg.toFixed(1)}°)  |  TD = ${data.td_msl.toFixed(0)} m MSL  |  ${data.dem_src}`;
+      const conflict = data.conflict_msg.includes("CONFLICT") || data.conflict_msg.includes("<");
+      const pill = document.getElementById("statusPill");
+      pill.textContent = data.conflict_msg;
+      pill.className = "status-pill" + (conflict ? " bad" : "");
+
+      const under = data.undershoot_m ?? 0;
+      const over = data.overshoot_m ?? 0;
+      const rwyOk = (data.rwy_len ?? 100) >= over;
+      document.getElementById("analysisBody").innerHTML = `
+        <div class="an-grp">
+          <div class="an-row"><span>Runway</span><b>RWY ${rnMain} / ${rnOpp} (${Math.round(data.hdg)}°)</b></div>
+          <div class="an-row"><span>Wind</span><b>${(data.wind_spd ?? 0).toFixed(1)} m/s @ ${Math.round(data.wind_dir ?? 0)}°</b></div>
+          <div class="an-row"><span>Headwind / Crosswind</span><b>${hw >= 0 ? "+" : ""}${hw.toFixed(1)} / ${xw.toFixed(1)} m/s</b></div>
+          <div class="an-row"><span>Groundspeed</span><b>${(data.groundspeed ?? data.arspd).toFixed(1)} m/s</b></div>
+        </div>
+        <div class="an-grp">
+          <div class="an-row"><span>Glide Slope</span><b>${data.slope_deg.toFixed(1)}° (${data.glide_ratio.toFixed(1)}:1)</b></div>
+          <div class="an-row"><span>Target Sink Rate</span><b>${data.target_sink.toFixed(2)} m/s</b></div>
+          <div class="an-row"><span>Approach Distance</span><b>${data.approach_dist.toFixed(0)} m</b></div>
+          <div class="an-row"><span>Flare Start</span><b>${(data.flare_start_agl ?? 3).toFixed(1)} m AGL (${(data.flare_dist_m ?? 0).toFixed(0)} m out)</b></div>
+        </div>
+        <div class="an-grp">
+          <div class="an-row"><span>Sensor</span><b>${data.rngfnd_landing ? "LiDAR (±0.3 m)" : "Baro (±2.0 m)"}</b></div>
+          <div class="an-row"><span>Expected Undershoot</span><b style="color:#f59e0b;">-${under.toFixed(0)} m</b></div>
+          <div class="an-row"><span>Expected Overshoot</span><b style="color:#f59e0b;">+${over.toFixed(0)} m</b></div>
+          <div class="an-row"><span>Total Dispersion Span</span><b>${(under + over).toFixed(0)} m</b></div>
+          <div class="an-row"><span>Runway (${(data.rwy_len ?? 100).toFixed(0)} m)</span><b style="color:${rwyOk ? "#22c55e" : "#ef4444"};">${rwyOk ? "ADEQUATE" : "TOO SHORT!"}</b></div>
+        </div>
+        <div class="an-grp">
+          <div class="an-row"><span>Min Clearance</span><b style="color:${conflict ? "#ef4444" : "#22c55e"};">${data.min_clear >= 0 ? "+" : ""}${data.min_clear.toFixed(1)} m</b></div>
+        </div>
+      `;
 
       document.getElementById("obsList").innerHTML = (data.obstacles || []).map(o => `
-        <div class="obs-item">
+        <div class="obs-row">
           <input type="text" id="on_${o.idx}" value="${o.name}" onchange="editObs(${o.idx})" />
           <input type="number" id="oh_${o.idx}" value="${o.height}" step="2" onchange="editObs(${o.idx})" title="Height (m)" />
           <input type="number" id="or_${o.idx}" value="${o.radius}" step="5" onchange="editObs(${o.idx})" title="Radius (m)" />
@@ -334,81 +1091,280 @@
         </div>
       `).join("");
 
-      document.getElementById("wpBody").innerHTML = data.wps.map(w =>
-        `<tr><td>${w.seq}</td><td>${w.name}</td><td>${w.alt.toFixed(1)}</td><td>${w.cmd === 31 ? data.loiter_radius.toFixed(0) : "-"}</td><td>${w.lat.toFixed(6)}</td><td>${w.lon.toFixed(6)}</td></tr>`
-      ).join("");
+      const combinedWps = [...(data.mission_wps || []), ...(data.wps || [])];
+      document.getElementById("wpSummary").textContent =
+        `QGC WPL 110 — ${(data.mission_wps || []).length} Mission + ${(data.wps || []).length} Auto-Land = ${combinedWps.length} Total Waypoints`;
+
+      const frmLabel = f => f === 0 ? "Absolute" : (f === 10 ? "Terrain" : "Relative");
+      document.getElementById("wpBody").innerHTML = combinedWps.map((w, i) => {
+        const dAlt = i > 0 ? (w.alt - combinedWps[i - 1].alt) : 0;
+        const grad = (w.leg_dist > 1) ? (100 * dAlt / w.leg_dist).toFixed(1) + "%" : "-";
+        const phase = w.is_mission ? `<span style="color:#38bdf8;font-weight:700;">MISSION</span>` : `<span style="color:#facc15;font-weight:700;">AUTO-LAND</span>`;
+        const wf = w.frame ?? 3;
+        if (w.is_mission) {
+          const opts = [
+            [16, "NAV_WAYPOINT (16)"], [17, "LOITER_UNLIM (17)"], [18, "LOITER_TURNS (18)"],
+            [19, "LOITER_TIME (19)"], [31, "LOITER_TO_ALT (31)"], [22, "NAV_TAKEOFF (22)"], [177, "DO_JUMP (177)"]
+          ].map(([c, lbl]) => `<option value="${c}" ${w.cmd === c ? "selected" : ""}>${lbl}</option>`).join("");
+          const fOpts = [[3, "Relative"], [0, "Absolute"], [10, "Terrain"]]
+            .map(([fv, fl]) => `<option value="${fv}" ${wf === fv ? "selected" : ""}>${fl}</option>`).join("");
+          return `<tr>
+            <td><b>${w.seq}</b></td><td>${phase}</td>
+            <td><select id="wc_${w.idx}" onchange="editMissionWp(${w.idx})" style="width:142px;">${opts}</select></td>
+            <td><select id="wf_${w.idx}" onchange="editMissionWp(${w.idx})" style="width:86px;">${fOpts}</select></td>
+            <td><input type="number" id="wa_${w.idx}" value="${w.alt.toFixed(1)}" step="5" onchange="editMissionWp(${w.idx})" style="width:62px;" /></td>
+            <td><input type="number" id="wp1_${w.idx}" value="${(w.p1 ?? 0).toFixed(0)}" step="1" onchange="editMissionWp(${w.idx})" style="width:50px;" title="P1 (Loiter Turns / Sec)" /></td>
+            <td><input type="number" id="wp2_${w.idx}" value="${(w.p2 ?? 0).toFixed(0)}" step="10" onchange="editMissionWp(${w.idx})" style="width:60px;" /></td>
+            <td>${grad}</td>
+            <td>${w.leg_dist > 0 ? w.leg_dist.toFixed(0) : "-"}</td>
+            <td>${w.leg_dist > 0 ? String(Math.round(w.leg_brg)).padStart(3, "0") + "°" : "-"}</td>
+            <td>${w.lat.toFixed(6)}</td><td>${w.lon.toFixed(6)}</td>
+            <td style="white-space:nowrap;">
+              <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="addHoldAt(${w.idx})" title="Insert Traffic Hold after WP ${w.seq}">+Hold</button>
+              <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="moveMissionWp(${w.idx},-1)">↑</button>
+              <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="moveMissionWp(${w.idx},1)">↓</button>
+              <button class="obs-del" style="padding:2px 6px;" onclick="delMissionWp(${w.idx})">×</button>
+            </td>
+          </tr>`;
+        } else {
+          const isLoit = w.cmd === 31;
+          const rVal = isLoit ? `${Math.abs(w.p2 ?? 0).toFixed(0)}m ${(w.p2 ?? 0) < 0 ? "(CCW)" : "(CW)"}` : "-";
+          return `<tr>
+            <td><b>${w.seq}</b></td><td>${phase}</td><td>${w.name} (${w.cmd})</td><td>${frmLabel(wf)}</td><td>${w.alt.toFixed(1)}</td>
+            <td>${(w.p1 ?? 0).toFixed(0)}</td><td>${rVal}</td><td>${grad}</td>
+            <td>${w.leg_dist > 0 ? w.leg_dist.toFixed(0) : "-"}</td>
+            <td>${w.leg_dist > 0 ? String(Math.round(w.leg_brg)).padStart(3, "0") + "°" : "-"}</td>
+            <td>${w.lat.toFixed(6)}</td><td>${w.lon.toFixed(6)}</td><td>-</td>
+          </tr>`;
+        }
+      }).join("");
 
       planLayer.clearLayers();
-      const pts = data.wps.map(w => [w.lat, w.lon]);
-      if (pts.length >= 2) L.polyline(pts, { color: "#22c55e", weight: 3, dashArray: "6,6" }).addTo(planLayer);
-      data.wps.forEach(w => {
-        const col = w.cmd === 21 ? "#ef4444" : (w.cmd === 31 ? "#f59e0b" : "#22c55e");
-        L.circleMarker([w.lat, w.lon], { radius: w.cmd === 21 ? 8 : 6, color: col, fillColor: col, fillOpacity: 0.85, weight: 2 })
-          .bindTooltip(`${w.seq}. ${w.name} (${w.alt.toFixed(0)}m)`, { permanent: true, direction: "right" }).addTo(planLayer);
-        if (w.cmd === 31 && data.loiter_radius > 0) {
-          L.circle([w.lat, w.lon], { radius: data.loiter_radius, color: "#f59e0b", fillOpacity: 0.08, weight: 1.5, dashArray: "4,4" }).addTo(planLayer);
+      if (data.mission_wps && data.mission_wps.length > 0) {
+        const mPts = data.mission_wps.map(w => [w.lat, w.lon]);
+        if (mPts.length >= 2) {
+          L.polyline(mPts, { color: "#06b6d4", weight: 3, opacity: 0.9 }).addTo(planLayer);
         }
-      });
-      (data.obstacles || []).forEach(o => {
-        L.circle([o.lat, o.lon], { radius: o.radius, color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.35, weight: 2 })
-          .bindTooltip(`${o.name}: ${o.height}m`).addTo(planLayer);
-      });
-      if (data.recenter) map.setView([data.td[0], data.td[1]], Math.max(map.getZoom(), 15));
-      if (activeTab === 0) drawTerrain(data);
-    }
-
-    function drawTerrain(data) {
-      if (typeof Plotly === "undefined") return;
-      const x = data.dists.map(d => -d);
-      const traces = [
-        {
-          x, y: data.terr, name: "Terrain (m)", type: "scatter", mode: "lines",
-          fill: "tozeroy", fillcolor: "rgba(239,68,68,0.20)",
-          line: { color: "#ef4444", width: 2.0 }, xaxis: "x", yaxis: "y"
-        },
-        {
-          x, y: data.glide, name: `TECS Glide (${data.slope_deg.toFixed(1)}°)`, type: "scatter", mode: "lines",
-          line: { color: "#22c55e", width: 2.8 }, xaxis: "x", yaxis: "y"
-        },
-        {
-          x, y: data.clearance, name: "Clearance (m)", type: "scatter", mode: "lines",
-          fill: "tozeroy", fillcolor: "rgba(34,197,94,0.14)",
-          line: { color: "#4ade80", width: 2.0 }, xaxis: "x", yaxis: "y2"
-        },
-        {
-          x: [x[x.length - 1], 0], y: [0, 0], name: "0 m Impact", type: "scatter", mode: "lines",
-          line: { color: "#ef4444", width: 1.3, dash: "dot" }, xaxis: "x", yaxis: "y2", showlegend: false
+        if (data.wps && data.wps.length > 0) {
+          const lastM = data.mission_wps[data.mission_wps.length - 1];
+          const firstL = data.wps[0];
+          L.polyline([[lastM.lat, lastM.lon], [firstL.lat, firstL.lon]], { color: "#94a3b8", weight: 1.5, dashArray: "4,6", opacity: 0.7 }).addTo(planLayer);
         }
-      ];
-      if (data.surrounding_h > 0) {
-        traces.push({
-          x, y: data.surr_terr, name: `Surrounding (+${data.surrounding_h}m)`, type: "scatter", mode: "lines",
-          line: { color: "#f87171", width: 1.5, dash: "dot" }, xaxis: "x", yaxis: "y"
+        data.mission_wps.forEach(w => {
+          const isHold = [17, 18, 19, 31].includes(w.cmd);
+          const isSel = selectedItem && selectedItem.type === "wp" && selectedItem.idx === w.idx;
+          const cls = (w.cmd === 22 ? "wp-pin takeoff" : (isHold ? "wp-pin loiter" : "wp-pin mission")) + (isSel ? " selected" : "");
+          const turnsInfo = (w.cmd === 18 && (w.p1 ?? 0) > 0) ? ` · ${Math.round(w.p1)} turns` : (w.cmd === 19 && (w.p1 ?? 0) > 0 ? ` · ${Math.round(w.p1)}s` : "");
+          const radInfo = (isHold && Math.abs(w.p2 ?? 0) > 0) ? `${turnsInfo} · R=${Math.abs(w.p2).toFixed(0)}m` : turnsInfo;
+          const mk = L.marker([w.lat, w.lon], {
+            draggable: true,
+            icon: L.divIcon({ className: "", html: `<div class="${cls}">${w.seq}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
+          }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m${radInfo} (Click=Select/Del, Drag=Move)`).addTo(planLayer);
+          mk.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("wp", w.idx); });
+          mk.on("dragend", ev => {
+            const ll = ev.target.getLatLng();
+            if (bridge) bridge.moveMissionWpPos(w.idx, ll.lat, ll.lng);
+          });
+          if (isHold && Math.abs(w.p2 ?? 0) > 0) {
+            L.circle([w.lat, w.lon], { radius: Math.abs(w.p2), color: "#f97316", fillOpacity: 0.08, weight: 1.6, dashArray: "4,4" }).addTo(planLayer);
+          }
         });
       }
+      if (data.corridor_poly && data.corridor_poly.length === 4) {
+        L.polygon(data.corridor_poly, { color: "#22c55e", weight: 1.2, dashArray: "5,5", fillColor: "#22c55e", fillOpacity: 0.08 })
+          .bindTooltip(`Approach Corridor (±${(data.corridor_w ?? 60).toFixed(0)}m)`).addTo(planLayer);
+      }
+      if (data.runway_poly && data.runway_poly.length === 4) {
+        const rwyLayer = L.polygon(data.runway_poly, { color: "#f8fafc", weight: 1.8, fillColor: "#0f172a", fillOpacity: 0.72 })
+          .bindTooltip(`RWY ${rnMain}/${rnOpp} (${(data.rwy_len ?? 100).toFixed(0)}m × ${(data.rwy_w ?? 20).toFixed(0)}m) — Click to Edit`).addTo(planLayer);
+        rwyLayer.on("click", ev => { L.DomEvent.stopPropagation(ev); openRunwayPopup(ev.latlng); });
+      }
+      if (data.rwy_end) {
+        const rwyLine = L.polyline([data.td, data.rwy_end], { color: "#ffffff", weight: 2.0, dashArray: "6,6" }).addTo(planLayer);
+        rwyLine.on("click", ev => { L.DomEvent.stopPropagation(ev); openRunwayPopup(ev.latlng); });
+        // Crisp high-contrast runway numbers (active threshold + reciprocal end)
+        const rwyMid = [
+          data.td[0] + 0.28 * (data.rwy_end[0] - data.td[0]),
+          data.td[1] + 0.28 * (data.rwy_end[1] - data.td[1])
+        ];
+        L.marker(rwyMid, {
+          interactive: false,
+          icon: L.divIcon({
+            className: "",
+            html: `<div style="background:rgba(15,23,42,0.92);color:#facc15;border:1.5px solid #f8fafc;border-radius:4px;padding:1px 5px;font-family:Consolas,monospace;font-weight:800;font-size:11.5px;white-space:nowrap;box-shadow:0 1px 4px #000;">RWY ${rnMain}</div>`,
+            iconSize: [52, 18], iconAnchor: [26, 9]
+          })
+        }).addTo(planLayer);
+        L.marker(data.rwy_end, {
+          interactive: false,
+          icon: L.divIcon({
+            className: "",
+            html: `<div style="background:rgba(15,23,42,0.88);color:#e5e7eb;border:1px solid #94a3b8;border-radius:4px;padding:0px 4px;font-family:Consolas,monospace;font-weight:700;font-size:10.5px;white-space:nowrap;box-shadow:0 1px 3px #000;">${rnOpp}</div>`,
+            iconSize: [26, 16], iconAnchor: [13, 8]
+          })
+        }).addTo(planLayer);
+      }
+      if (data.dispersion_poly && data.dispersion_poly.length === 4) {
+        L.polygon(data.dispersion_poly, { color: "#f59e0b", weight: 1.5, dashArray: "3,3", fillColor: "#f59e0b", fillOpacity: 0.28 })
+          .bindTooltip(`Expected Dispersion: -${(data.undershoot_m ?? 0).toFixed(0)}m / +${(data.overshoot_m ?? 0).toFixed(0)}m`).addTo(planLayer);
+      }
+      if (data.flare_point) {
+        L.circleMarker(data.flare_point, { radius: 5, color: "#ffffff", fillColor: "#22c55e", fillOpacity: 1, weight: 1.5 })
+          .bindTooltip(`Flare Start: ${(data.flare_start_agl ?? 3).toFixed(1)}m AGL (${(data.flare_dist_m ?? 0).toFixed(0)}m before TD)`).addTo(planLayer);
+      }
+      const pts = data.wps.map(w => [w.lat, w.lon]);
+      if (pts.length >= 2) L.polyline(pts, { color: "#facc15", weight: 3.5, opacity: 0.95 }).addTo(planLayer);
+
+      data.wps.forEach(w => {
+        const isLand = w.cmd === 21;
+        const isLoiter = w.cmd === 31;
+        const cls = isLand ? "wp-pin land" : (isLoiter ? "wp-pin loiter" : "wp-pin");
+        const mk = L.marker([w.lat, w.lon], {
+          draggable: isLand,
+          icon: L.divIcon({ className: "", html: `<div class="${cls}">${w.seq}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+        }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m AGL${isLand ? " (Drag to move)" : ""}`).addTo(planLayer);
+
+        if (isLand) {
+          mk.on("dragend", ev => {
+            const ll = ev.target.getLatLng();
+            document.getElementById("latIn").value = ll.lat.toFixed(6);
+            document.getElementById("lonIn").value = ll.lng.toFixed(6);
+            sendParams(true);
+          });
+        }
+        if (isLoiter && data.loiter_radius > 0) {
+          L.circle([w.lat, w.lon], { radius: Math.abs(w.p2 ?? data.loiter_radius), color: "#f97316", fillOpacity: 0.08, weight: 1.8, dashArray: "5,5" }).addTo(planLayer);
+        }
+      });
+
+      (data.obstacles || []).forEach(o => {
+        const isSel = selectedItem && selectedItem.type === "obs" && selectedItem.idx === o.idx;
+        const cLayer = L.circle([o.lat, o.lon], { radius: o.radius, color: isSel ? "#ffffff" : "#ef4444", fillColor: "#ef4444", fillOpacity: isSel ? 0.38 : 0.25, weight: isSel ? 2.5 : 1.5 })
+          .bindTooltip(`${o.name}: ${o.height}m AGL (R=${o.radius}m)`).addTo(planLayer);
+        cLayer.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("obs", o.idx); });
+        const pin = L.marker([o.lat, o.lon], {
+          draggable: true,
+          icon: L.divIcon({
+            className: "",
+            html: `<div class="obs-pin${isSel ? " selected" : ""}" style="width:11px;height:11px;border-radius:2px;background:#ef4444;border:1.5px solid #fff;"></div>`,
+            iconSize: [11, 11], iconAnchor: [5, 5]
+          })
+        }).bindTooltip(`${o.name} (${o.height}m) — Click=Select/Del, Drag=Move`).addTo(planLayer);
+        pin.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("obs", o.idx); });
+        pin.on("dragend", ev => {
+          const ll = ev.target.getLatLng();
+          if (bridge) bridge.moveObstacle(o.idx, ll.lat, ll.lng);
+        });
+      });
+
+      if (data.recenter) map.setView([data.td[0], data.td[1]], Math.max(map.getZoom(), 15));
+      drawActiveGraphs(data);
+    }
+
+    function drawTerrain(data, targetId) {
+      if (typeof Plotly === "undefined") return;
+      const isLight = document.body.classList.contains("light");
+      const bgCol = isLight ? "#ffffff" : "#0e1116";
+      const gridCol = isLight ? "#e2e8f0" : "#1e242d";
+      const fontCol = isLight ? "#1e293b" : "#cbd5e1";
+      const greenMain = isLight ? "#16a34a" : "#22c55e";
+      const greenSafe = isLight ? "#15803d" : "#4ade80";
+      const redMain = isLight ? "#dc2626" : "#ef4444";
+
+      // Sort strictly left-to-right (-loiter_dist -> 0m Touchdown)
+      const x = data.dists.map(d => -d).reverse();
+      const yTerr = data.terr.slice().reverse();
+      const yGlide = data.glide.slice().reverse();
+      const ySafe = yGlide.map(g => g - data.margin);
+      const clrText = data.clearance.slice().reverse().map(c => `Clearance: ${c >= 0 ? "+" : ""}${c.toFixed(1)} m`);
+
+      const obsPeaks = (data.obs_bars || []).map(ob => ob.base_h + ob.height);
+      const yMin = Math.min(0, ...yTerr) - 5;
+      const yMax = Math.max(...yGlide, ...yTerr, ...(obsPeaks.length ? obsPeaks : [0])) + 12;
+
+      const traces = [
+        {
+          x, y: yTerr, name: "Terrain", type: "scatter", mode: "lines",
+          fill: "tozeroy", fillcolor: "rgba(239, 68, 68, 0.22)",
+          line: { color: redMain, width: 2.2, shape: "spline", smoothing: 0.85 },
+          hovertemplate: "Terrain: %{y:.1f} m<extra></extra>"
+        },
+        {
+          x, y: yGlide, name: `Glide Path (${data.slope_deg.toFixed(1)}°)`, type: "scatter", mode: "lines",
+          text: clrText,
+          line: { color: greenMain, width: 2.8, shape: "spline", smoothing: 0.65 },
+          hovertemplate: "Glide: %{y:.1f} m<br>%{text}<extra></extra>"
+        },
+        {
+          x, y: ySafe, name: `Safety Margin (-${data.margin} m)`, type: "scatter", mode: "lines",
+          line: { color: greenSafe, width: 1.4, dash: "dash", shape: "spline", smoothing: 0.65 },
+          hovertemplate: "Safe Limit: %{y:.1f} m<extra></extra>"
+        }
+      ];
+
+      if (data.surrounding_h > 0) {
+        traces.push({
+          x, y: data.surr_terr.slice().reverse(), name: `Canopy (+${data.surrounding_h} m)`, type: "scatter", mode: "lines",
+          line: { color: "#f87171", width: 1.5, dash: "dot", shape: "spline", smoothing: 0.85 },
+          hovertemplate: "Canopy: %{y:.1f} m<extra></extra>"
+        });
+      }
+
       (data.obs_bars || []).forEach(ob => {
         traces.push({
           x: [-ob.along, -ob.along], y: [ob.base_h, ob.base_h + ob.height],
-          name: `${ob.name} (${ob.height}m)`, type: "scatter", mode: "lines+markers",
-          line: { color: "#ef4444", width: 5 }, marker: { size: 7, color: "#ef4444" }, xaxis: "x", yaxis: "y"
+          name: `${ob.name} (${ob.height}m)`, type: "scatter", mode: "lines+markers+text",
+          text: ["", `${ob.name} (${ob.height}m)`], textposition: "top center",
+          textfont: { color: redMain, size: 10 },
+          line: { color: redMain, width: 5 }, marker: { size: 7, color: redMain },
+          hovertemplate: `${ob.name}: %{y:.1f} m<extra></extra>`
         });
       });
 
+      const isConflict = data.conflict_msg.includes("CONFLICT") || data.conflict_msg.includes("<");
       const layout = {
-        paper_bgcolor: "#0b0d10", plot_bgcolor: "#0b0d10",
-        font: { color: "#9ca3af", size: 10, family: "Consolas, monospace" },
-        margin: { l: 48, r: 16, t: 28, b: 30 },
-        grid: { rows: 2, columns: 1, pattern: "independent", roworder: "top to bottom" },
-        xaxis: { title: "Distance to Touchdown (m)", gridcolor: "#1f242c", zerolinecolor: "#ef4444" },
-        yaxis: { title: "Height (m)", gridcolor: "#1f242c", domain: [0.42, 1.0] },
-        yaxis2: { title: "Clearance (m)", gridcolor: "#1f242c", domain: [0.0, 0.34] },
-        legend: { orientation: "h", x: 0, y: 1.03, yanchor: "bottom", font: { size: 9.5 } },
+        paper_bgcolor: bgCol, plot_bgcolor: bgCol,
+        font: { color: fontCol, size: 10.5, family: "Consolas, monospace" },
+        margin: { l: 58, r: 24, t: 48, b: 42 },
+        xaxis: {
+          title: "Distance to Touchdown (m)", gridcolor: gridCol,
+          showline: true, linecolor: gridCol, mirror: true,
+          zeroline: true, zerolinecolor: redMain, zerolinewidth: 1.5
+        },
+        yaxis: {
+          title: "Height rel. Touchdown (m)", gridcolor: gridCol,
+          showline: true, linecolor: gridCol, mirror: true,
+          range: [yMin, yMax]
+        },
+        shapes: [
+          {
+            type: "line", x0: -data.approach_dist, x1: -data.approach_dist, y0: 0, y1: 1, yref: "paper",
+            line: { color: greenSafe, width: 1.2, dash: "dot" }
+          }
+        ],
+        annotations: [
+          {
+            x: -data.approach_dist, y: 0.98, yref: "paper", text: `Entry (${data.approach_dist.toFixed(0)}m)`,
+            showarrow: false, xanchor: "left", yanchor: "top", font: { color: greenSafe, size: 10 }
+          },
+          {
+            x: 0.99, xref: "paper", y: 0.98, yref: "paper",
+            text: isConflict ? `CONFLICT (${data.min_clear.toFixed(1)}m)` : `CLEAR (+${data.min_clear.toFixed(1)}m)`,
+            showarrow: false, xanchor: "right", yanchor: "top",
+            font: { color: isConflict ? redMain : greenMain, size: 11 }
+          }
+        ],
+        legend: { orientation: "h", x: 0, y: 1.05, yanchor: "bottom", font: { size: 10 } },
         hovermode: "x unified"
       };
-      Plotly.react("terrPlot", traces, layout, { responsive: true, displayModeBar: false });
+
+      Plotly.react(targetId, traces, layout, { responsive: true, displayModeBar: false });
     }
 
-    window.addEventListener("resize", () => { if (lastData && activeTab === 0 && typeof Plotly !== "undefined") Plotly.Plots.resize("terrPlot"); });
+    window.addEventListener("resize", () => {
+      if (activeTab === 0) map.invalidateSize();
+      if (lastData) drawActiveGraphs(lastData);
+    });
   </script>
 </body>
 </html>

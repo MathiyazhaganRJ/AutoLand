@@ -15,8 +15,8 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
-from planner import Obstacle, PlanResult, compute_autoland_plan, export_qgc_waypoints
-from terrain import along_and_cross_m, fetch_terrain_profile, local_xy_m
+from planner import Obstacle, PlanResult, WaypointItem, compute_autoland_plan, export_qgc_waypoints, find_best_heading
+from terrain import along_and_cross_m, dest_point, fetch_terrain_profile, local_xy_m
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_LAT = 8.310135007359301
@@ -53,6 +53,10 @@ class PlannerBridge(QObject):
     def updateObstacle(self, idx: int, name: str, h: float, r: float) -> None:
         self.win.update_obstacle(idx, name, h, r)
 
+    @Slot(int, float, float)
+    def moveObstacle(self, idx: int, lat: float, lon: float) -> None:
+        self.win.move_obstacle(idx, lat, lon)
+
     @Slot(int)
     def deleteObstacle(self, idx: int) -> None:
         self.win.delete_obstacle(idx)
@@ -60,6 +64,10 @@ class PlannerBridge(QObject):
     @Slot()
     def clearObstacles(self) -> None:
         self.win.clear_obstacles()
+
+    @Slot()
+    def findBestHeading(self) -> None:
+        self.win.find_best_heading()
 
     @Slot()
     def requestDem(self) -> None:
@@ -85,6 +93,38 @@ class PlannerBridge(QObject):
     def exportWaypoints(self) -> None:
         self.win.export_waypoints()
 
+    @Slot()
+    def clearMission(self) -> None:
+        self.win.clear_mission()
+
+    @Slot(float, float)
+    def addMissionWp(self, lat: float, lon: float) -> None:
+        self.win.add_mission_wp(lat, lon)
+
+    @Slot(int, int, int, float, float, float)
+    def updateMissionWp(self, idx: int, cmd: int, frame: int, alt: float, p1: float, p2: float) -> None:
+        self.win.update_mission_wp(idx, cmd, frame, alt, p1, p2)
+
+    @Slot(int)
+    def setMissionFrameAll(self, frame: int) -> None:
+        self.win.set_mission_frame_all(frame)
+
+    @Slot(int, float, float)
+    def moveMissionWpPos(self, idx: int, lat: float, lon: float) -> None:
+        self.win.move_mission_wp_pos(idx, lat, lon)
+
+    @Slot(int, int)
+    def moveMissionWpOrder(self, idx: int, delta: int) -> None:
+        self.win.move_mission_wp_order(idx, delta)
+
+    @Slot(int)
+    def deleteMissionWp(self, idx: int) -> None:
+        self.win.delete_mission_wp(idx)
+
+    @Slot(int, int, float, float)
+    def insertHoldAfter(self, idx: int, cmd: int, p1: float, radius: float) -> None:
+        self.win.insert_hold_after(idx, cmd, p1, radius)
+
 
 class AutoLandPlannerWindow(QMainWindow):
     def __init__(self) -> None:
@@ -104,8 +144,23 @@ class AutoLandPlannerWindow(QMainWindow):
             "margin": 15.0,
             "surrounding_h": 0.0,
             "glide_angle": -1.0,
+            "wind_spd": 0.0,
+            "wind_dir": 90.0,
+            "pattern_on": False,
+            "pattern_side": "left",
+            "pattern_w": 150.0,
+            "rwy_len": 100.0,
+            "rwy_w": 20.0,
+            "corridor_w": 60.0,
+            "flare_alt": 3.0,
+            "flare_sec": 2.0,
+            "rngfnd_landing": False,
+            "tecs_pitch_min": -15.0,
+            "use_loiter": True,
+            "alt_frame": 3,
         }
         self._obstacles: List[Obstacle] = []
+        self._mission_wps: List[WaypointItem] = []
         self._terrain_msl: List[float] = []
         self._terrain_src: str = "Fetching DEM..."
         self._plan: Optional[PlanResult] = None
@@ -152,6 +207,12 @@ class AutoLandPlannerWindow(QMainWindow):
             self._obstacles[idx].radius_m = max(1.0, float(r))
             self._recompute(recenter=False)
 
+    def move_obstacle(self, idx: int, lat: float, lon: float) -> None:
+        if 0 <= idx < len(self._obstacles):
+            self._obstacles[idx].lat = float(lat)
+            self._obstacles[idx].lon = float(lon)
+            self._recompute(recenter=False)
+
     def delete_obstacle(self, idx: int) -> None:
         if 0 <= idx < len(self._obstacles):
             self._obstacles.pop(idx)
@@ -159,6 +220,109 @@ class AutoLandPlannerWindow(QMainWindow):
 
     def clear_obstacles(self) -> None:
         self._obstacles.clear()
+        self._recompute(recenter=False)
+
+    def clear_mission(self) -> None:
+        self._mission_wps.clear()
+        self._recompute(recenter=False)
+
+    @staticmethod
+    def _cmd_name(cmd: int) -> str:
+        return {
+            16: "NAV_WAYPOINT",
+            17: "NAV_LOITER_UNLIM",
+            18: "NAV_LOITER_TURNS",
+            19: "NAV_LOITER_TIME",
+            21: "NAV_LAND",
+            22: "NAV_TAKEOFF",
+            31: "NAV_LOITER_TO_ALT",
+            177: "DO_JUMP",
+            189: "DO_LAND_START",
+        }.get(cmd, f"CMD_{cmd}")
+
+    def add_mission_wp(self, lat: float, lon: float) -> None:
+        default_alt = self._mission_wps[-1].alt_agl if self._mission_wps else (self.state["entry"] + 20.0)
+        seq = len(self._mission_wps) + 1
+        frm = int(self.state.get("alt_frame", 3))
+        self._mission_wps.append(WaypointItem(seq, 16, "NAV_WAYPOINT", float(lat), float(lon), float(default_alt), frame=frm))
+        self._recompute(recenter=False)
+
+    def update_mission_wp(self, idx: int, cmd: int, frame: int, alt: float, p1: float, p2: float) -> None:
+        if 0 <= idx < len(self._mission_wps):
+            w = self._mission_wps[idx]
+            w.cmd = int(cmd)
+            w.cmd_name = self._cmd_name(w.cmd)
+            w.frame = int(frame)
+            w.alt_agl = float(alt)
+            w.p1 = float(p1)
+            w.p2 = float(p2)
+            self._recompute(recenter=False)
+
+    def set_mission_frame_all(self, frame: int) -> None:
+        frm = int(frame)
+        self.state["alt_frame"] = frm
+        for w in self._mission_wps:
+            w.frame = frm
+        self._recompute(recenter=False)
+
+    def move_mission_wp_pos(self, idx: int, lat: float, lon: float) -> None:
+        if 0 <= idx < len(self._mission_wps):
+            self._mission_wps[idx].lat = float(lat)
+            self._mission_wps[idx].lon = float(lon)
+            self._recompute(recenter=False)
+
+    def move_mission_wp_order(self, idx: int, delta: int) -> None:
+        j = idx + int(delta)
+        if 0 <= idx < len(self._mission_wps) and 0 <= j < len(self._mission_wps):
+            self._mission_wps[idx], self._mission_wps[j] = self._mission_wps[j], self._mission_wps[idx]
+            self._recompute(recenter=False)
+
+    def delete_mission_wp(self, idx: int) -> None:
+        if 0 <= idx < len(self._mission_wps):
+            self._mission_wps.pop(idx)
+            self._recompute(recenter=False)
+
+    def insert_hold_after(self, idx: int, cmd: int, p1: float, radius: float) -> None:
+        if not self._mission_wps:
+            lat, lon = self.state["lat"], self.state["lon"]
+            alt = self.state["entry"]
+            insert_at = 0
+        else:
+            ref_idx = max(0, min(idx, len(self._mission_wps) - 1)) if idx >= 0 else len(self._mission_wps) - 1
+            ref = self._mission_wps[ref_idx]
+            lat, lon, alt = ref.lat, ref.lon, ref.alt_agl
+            frm = ref.frame
+            insert_at = ref_idx + 1
+        if not self._mission_wps:
+            frm = int(self.state.get("alt_frame", 3))
+        hold_wp = WaypointItem(0, int(cmd), self._cmd_name(int(cmd)), lat, lon, alt, p1=float(p1), p2=float(radius), frame=frm)
+        self._mission_wps.insert(insert_at, hold_wp)
+        self._recompute(recenter=False)
+
+    def find_best_heading(self) -> None:
+        s = self.state
+        ga = s["glide_angle"] if s["glide_angle"] > 0 else None
+        best_hdg = find_best_heading(
+            td_lat=s["lat"],
+            td_lon=s["lon"],
+            tecs_land_arspd=s["arspd"],
+            tecs_sink_max=s["smax"],
+            entry_agl=s["entry"],
+            pseudo_base_agl=s["base"],
+            glide_angle_deg=ga,
+            loiter_radius_m=s["loiter"],
+            corridor_half_w_m=float(s.get("corridor_w", 60.0)),
+            clearance_margin_m=s["margin"],
+            wind_speed_ms=float(s.get("wind_spd", 0.0)),
+            wind_dir_deg=float(s.get("wind_dir", 0.0)),
+            runway_len_m=float(s.get("rwy_len", 100.0)),
+            runway_width_m=float(s.get("rwy_w", 20.0)),
+            flare_alt_m=float(s.get("flare_alt", 3.0)),
+            flare_sec=float(s.get("flare_sec", 2.0)),
+            obstacles=self._obstacles,
+        )
+        self.state["hdg"] = best_hdg
+        self.schedule_dem()
         self._recompute(recenter=False)
 
     def schedule_dem(self) -> None:
@@ -187,6 +351,7 @@ class AutoLandPlannerWindow(QMainWindow):
     def _recompute(self, recenter: bool = False) -> None:
         s = self.state
         ga = s["glide_angle"] if s["glide_angle"] > 0 else None
+        corridor_w = float(s.get("corridor_w", 60.0))
         self._plan = compute_autoland_plan(
             td_lat=s["lat"],
             td_lon=s["lon"],
@@ -197,14 +362,34 @@ class AutoLandPlannerWindow(QMainWindow):
             pseudo_base_agl=s["base"],
             glide_angle_deg=ga,
             loiter_radius_m=s["loiter"],
+            corridor_half_w_m=corridor_w,
             clearance_margin_m=s["margin"],
+            wind_speed_ms=float(s.get("wind_spd", 0.0)),
+            wind_dir_deg=float(s.get("wind_dir", 0.0)),
+            pattern_enabled=bool(s.get("pattern_on", False)),
+            pattern_side=str(s.get("pattern_side", "left")),
+            pattern_width_m=float(s.get("pattern_w", 150.0)),
+            runway_len_m=float(s.get("rwy_len", 100.0)),
+            runway_width_m=float(s.get("rwy_w", 20.0)),
+            flare_alt_m=float(s.get("flare_alt", 3.0)),
+            flare_sec=float(s.get("flare_sec", 2.0)),
+            rngfnd_landing=bool(s.get("rngfnd_landing", False)),
+            tecs_pitch_min_deg=float(s.get("tecs_pitch_min", -15.0)),
+            use_loiter=bool(s.get("use_loiter", True)),
             obstacles=self._obstacles,
             terrain_msl=self._terrain_msl if len(self._terrain_msl) == 41 else None,
         )
         p = self._plan
         dists = p.sample_dists_m
         if len(self._terrain_msl) == len(dists):
-            terr = (np.array(self._terrain_msl, dtype=float) - self._terrain_msl[0]).tolist()
+            raw_terr = np.array(self._terrain_msl, dtype=float) - self._terrain_msl[0]
+            if len(raw_terr) >= 3:
+                sm = raw_terr.copy()
+                sm[1:-1] = 0.25 * raw_terr[:-2] + 0.5 * raw_terr[1:-1] + 0.25 * raw_terr[2:]
+                sm[0] = 0.0
+                terr = sm.tolist()
+            else:
+                terr = raw_terr.tolist()
             td_msl = self._terrain_msl[0]
         else:
             terr = [0.0] * len(dists)
@@ -218,7 +403,7 @@ class AutoLandPlannerWindow(QMainWindow):
         obs_profile = list(surr_terr)
         for obs in self._obstacles:
             along, cross = along_and_cross_m(s["lat"], s["lon"], p.approach_bearing_deg, obs.lat, obs.lon)
-            if 0.0 <= along <= p.loiter_dist_m and cross <= (60.0 + obs.radius_m):
+            if 0.0 <= along <= p.loiter_dist_m and cross <= (corridor_w + obs.radius_m):
                 idx = int(np.argmin(np.abs(dists - along)))
                 obs_bars.append({"name": obs.name, "along": along, "base_h": terr[idx], "height": obs.height_agl})
                 for j, d in enumerate(dists):
@@ -231,8 +416,51 @@ class AutoLandPlannerWindow(QMainWindow):
         if min_clr < s["margin"] and "CONFLICT" not in conflict_msg:
             conflict_msg = f"CONFLICT: Min clearance {min_clr:.1f}m < {s['margin']:.0f}m margin"
 
+        offset = len(self._mission_wps)
+        mission_rows = []
+        for i, mw in enumerate(self._mission_wps):
+            leg_dist, leg_brg = 0.0, 0.0
+            if i > 0:
+                pm = self._mission_wps[i - 1]
+                dn, de = local_xy_m(pm.lat, pm.lon, mw.lat, mw.lon)
+                leg_dist = math.hypot(dn, de)
+                if leg_dist > 0.5:
+                    leg_brg = (math.degrees(math.atan2(de, dn)) + 360.0) % 360.0
+            mission_rows.append({
+                "idx": i, "seq": i + 1, "cmd": mw.cmd, "frame": mw.frame, "name": mw.cmd_name, "lat": mw.lat, "lon": mw.lon,
+                "alt": mw.alt_agl, "p1": mw.p1, "p2": mw.p2, "p3": mw.p3, "p4": mw.p4,
+                "leg_dist": leg_dist, "leg_brg": leg_brg, "is_mission": True,
+            })
+
+        alt_frame = int(s.get("alt_frame", 3))
+        wp_rows = []
+        for i, w in enumerate(p.waypoints):
+            w.frame = alt_frame
+            if alt_frame == 0:
+                w.alt_agl = round(w.alt_agl + td_msl, 2)
+            leg_dist, leg_brg = 0.0, 0.0
+            if i > 0:
+                pw = p.waypoints[i - 1]
+                dn, de = local_xy_m(pw.lat, pw.lon, w.lat, w.lon)
+                leg_dist = math.hypot(dn, de)
+                if leg_dist > 0.5:
+                    leg_brg = (math.degrees(math.atan2(de, dn)) + 360.0) % 360.0
+            elif self._mission_wps:
+                pm = self._mission_wps[-1]
+                dn, de = local_xy_m(pm.lat, pm.lon, w.lat, w.lon)
+                leg_dist = math.hypot(dn, de)
+                if leg_dist > 0.5:
+                    leg_brg = (math.degrees(math.atan2(de, dn)) + 360.0) % 360.0
+            wp_rows.append({
+                "seq": offset + i + 1, "cmd": w.cmd, "frame": w.frame, "name": w.cmd_name, "lat": w.lat, "lon": w.lon,
+                "alt": w.alt_agl, "p1": w.p1, "p2": w.p2, "p3": w.p3, "p4": w.p4,
+                "leg_dist": leg_dist, "leg_brg": leg_brg, "is_mission": False,
+            })
+
+        rwy_end = dest_point(s["lat"], s["lon"], s["hdg"], float(s.get("rwy_len", 100.0)))
         payload = {
             "td": [s["lat"], s["lon"]],
+            "rwy_end": [rwy_end[0], rwy_end[1]],
             "hdg": s["hdg"],
             "arspd": s["arspd"],
             "smax": s["smax"],
@@ -241,6 +469,31 @@ class AutoLandPlannerWindow(QMainWindow):
             "margin": s["margin"],
             "surrounding_h": surr_h,
             "loiter_radius": s["loiter"],
+            "wind_spd": float(s.get("wind_spd", 0.0)),
+            "wind_dir": float(s.get("wind_dir", 0.0)),
+            "groundspeed": p.groundspeed_ms,
+            "headwind": p.headwind_ms,
+            "crosswind": p.crosswind_ms,
+            "pattern_on": bool(s.get("pattern_on", False)),
+            "pattern_side": str(s.get("pattern_side", "left")),
+            "pattern_w": float(s.get("pattern_w", 150.0)),
+            "rwy_len": float(s.get("rwy_len", 100.0)),
+            "rwy_w": float(s.get("rwy_w", 20.0)),
+            "corridor_w": corridor_w,
+            "runway_poly": [[pt[0], pt[1]] for pt in p.runway_poly],
+            "corridor_poly": [[pt[0], pt[1]] for pt in p.corridor_poly],
+            "flare_alt": float(s.get("flare_alt", 3.0)),
+            "flare_sec": float(s.get("flare_sec", 2.0)),
+            "rngfnd_landing": bool(s.get("rngfnd_landing", False)),
+            "tecs_pitch_min": float(s.get("tecs_pitch_min", -15.0)),
+            "use_loiter": bool(s.get("use_loiter", True)),
+            "alt_frame": alt_frame,
+            "flare_start_agl": p.flare_start_agl,
+            "flare_dist_m": p.flare_dist_m,
+            "flare_point": [p.flare_point[0], p.flare_point[1]],
+            "undershoot_m": p.undershoot_m,
+            "overshoot_m": p.overshoot_m,
+            "dispersion_poly": [[pt[0], pt[1]] for pt in p.dispersion_poly],
             "recenter": recenter,
             "slope_deg": p.slope_deg,
             "glide_ratio": p.glide_ratio,
@@ -256,7 +509,8 @@ class AutoLandPlannerWindow(QMainWindow):
             "glide": p.glide_agl.tolist(),
             "clearance": clearance,
             "obs_bars": obs_bars,
-            "wps": [{"seq": w.seq, "cmd": w.cmd, "name": w.cmd_name, "lat": w.lat, "lon": w.lon, "alt": w.alt_agl} for w in p.waypoints],
+            "wps": wp_rows,
+            "mission_wps": mission_rows,
             "obstacles": [{"idx": i, "lat": o.lat, "lon": o.lon, "height": o.height_agl, "radius": o.radius_m, "name": o.name} for i, o in enumerate(self._obstacles)],
         }
         self.web.page().runJavaScript(f"if (typeof syncFromPython === 'function') syncFromPython({json.dumps(payload)});")
@@ -299,35 +553,45 @@ class AutoLandPlannerWindow(QMainWindow):
 
     def import_waypoints_file(self, path: str) -> None:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
-        wps = []
+        parsed: List[WaypointItem] = []
         for ln in lines[1:]:
-            parts = ln.strip().split("\t")
+            parts = ln.strip().split()
             if len(parts) < 11:
                 continue
+            seq = int(float(parts[0]))
+            if seq == 0:
+                continue
+            frame = int(float(parts[2]))
             cmd = int(float(parts[3]))
+            p1, p2, p3, p4 = float(parts[4]), float(parts[5]), float(parts[6]), float(parts[7])
             lat, lon, alt = float(parts[8]), float(parts[9]), float(parts[10])
-            p2 = float(parts[5])
-            if lat != 0.0 or lon != 0.0:
-                wps.append((cmd, lat, lon, alt, p2))
-        land_wp = next((w for w in reversed(wps) if w[0] == 21), None)
-        if land_wp is None:
-            QMessageBox.warning(self, "No LAND Waypoint", "No MAV_CMD_NAV_LAND (21) found in file.")
-            return
-        self.state["lat"] = land_wp[1]
-        self.state["lon"] = land_wp[2]
-        self.state["base"] = land_wp[3]
+            parsed.append(WaypointItem(seq, cmd, self._cmd_name(cmd), lat, lon, alt, p1, p2, p3, p4, frame=frame))
 
-        # Find final approach waypoint before LAND to infer heading & entry alt
-        idx_land = wps.index(land_wp)
-        prev_wps = [w for w in wps[:idx_land] if w[0] in (16, 31)]
-        if prev_wps:
-            prev = prev_wps[-1]
-            dn, de = local_xy_m(prev[1], prev[2], land_wp[1], land_wp[2])
-            if math.hypot(dn, de) > 5.0:
-                self.state["hdg"] = round((math.degrees(math.atan2(de, dn)) + 360.0) % 360.0, 1)
-            self.state["entry"] = max(10.0, round(prev[3] - land_wp[3], 1))
-            if prev[0] == 31 and prev[4] > 10.0:
-                self.state["loiter"] = prev[4]
+        if not parsed:
+            QMessageBox.warning(self, "Empty Waypoints", "No valid waypoints found in file.")
+            return
+
+        # Keep mission waypoints prior to any existing DO_LAND_START (189) or NAV_LAND (21)
+        land_start_idx = next((i for i, w in enumerate(parsed) if w.cmd in (189, 21)), len(parsed))
+        self._mission_wps = [w for w in parsed[:land_start_idx] if w.lat != 0.0 or w.lon != 0.0]
+
+        land_wp = next((w for w in reversed(parsed) if w.cmd == 21 and (w.lat != 0.0 or w.lon != 0.0)), None)
+        if land_wp is not None:
+            self.state["lat"] = land_wp.lat
+            self.state["lon"] = land_wp.lon
+            self.state["base"] = land_wp.alt_agl
+            idx_land = parsed.index(land_wp)
+            prev_wps = [w for w in parsed[:idx_land] if w.cmd in (16, 31) and (w.lat != 0.0 or w.lon != 0.0)]
+            if prev_wps:
+                prev = prev_wps[-1]
+                dn, de = local_xy_m(prev.lat, prev.lon, land_wp.lat, land_wp.lon)
+                if math.hypot(dn, de) > 5.0:
+                    self.state["hdg"] = round((math.degrees(math.atan2(de, dn)) + 360.0) % 360.0, 1)
+                self.state["entry"] = max(10.0, round(prev.alt_agl - land_wp.alt_agl, 1))
+                if prev.cmd == 31 and abs(prev.p2) > 10.0:
+                    self.state["loiter"] = abs(prev.p2)
+        # If no NAV_LAND in file, keep current Touchdown & Auto-Land site intact so Mission links to Auto-Land!
+
         self.schedule_dem()
         self._recompute(recenter=True)
 
@@ -354,6 +618,14 @@ class AutoLandPlannerWindow(QMainWindow):
                 self.state["arspd"] = params["AIRSPEED_CRUISE"]
             if params.get("TECS_SINK_MAX", -1) > 0:
                 self.state["smax"] = params["TECS_SINK_MAX"]
+            if params.get("LAND_FLARE_ALT", -1) > 0:
+                self.state["flare_alt"] = params["LAND_FLARE_ALT"]
+            if params.get("LAND_FLARE_SEC", -1) > 0:
+                self.state["flare_sec"] = params["LAND_FLARE_SEC"]
+            if "RNGFND_LANDING" in params:
+                self.state["rngfnd_landing"] = bool(int(params["RNGFND_LANDING"]))
+            if "TECS_PITCH_MIN" in params and params["TECS_PITCH_MIN"] < 0:
+                self.state["tecs_pitch_min"] = float(params["TECS_PITCH_MIN"])
             if lat is not None and lon is not None:
                 self.state["lat"] = lat
                 self.state["lon"] = lon
@@ -370,8 +642,9 @@ class AutoLandPlannerWindow(QMainWindow):
         out, _ = QFileDialog.getSaveFileName(self, "Export Mission Planner Waypoints", "autoland.waypoints", "Waypoints (*.waypoints);;All Files (*)")
         if not out:
             return
-        n = export_qgc_waypoints(self.state["lat"], self.state["lon"], self._plan.waypoints, out)
-        QMessageBox.information(self, "Export Complete", f"Saved {n} Auto-Land waypoints to:\n{out}")
+        td_msl = self._terrain_msl[0] if self._terrain_msl else 0.0
+        n = export_qgc_waypoints(self.state["lat"], self.state["lon"], self._plan.waypoints, out, self._mission_wps, home_msl=td_msl)
+        QMessageBox.information(self, "Export Complete", f"Saved {n} waypoints (including {len(self._mission_wps)} mission WPs) to:\n{out}")
 
 
 def main() -> None:
