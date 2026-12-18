@@ -165,6 +165,17 @@ def compute_autoland_plan(
                 worst_note = (
                     f"CONFLICT (RUNWAY): {obs.name} ({obs.height_agl:.0f}m AGL, {-along:.0f}m past TD) inside runway box!"
                 )
+        # Check go-around / abort climb corridor (+200 m past runway end at 5 deg climb)
+        elif (-runway_len_m - 200.0) <= along < -runway_len_m and cross <= (corridor_half_w_m + obs.radius_m):
+            dist_past_rwy = (-along) - runway_len_m
+            go_around_alt = pseudo_base_agl + dist_past_rwy * float(np.tan(np.radians(5.0)))
+            clr = float(go_around_alt - obs.height_agl)
+            if clr <= min_clear:
+                min_clear = clr
+                if clr < clearance_margin_m and "RUNWAY" not in worst_note:
+                    worst_note = (
+                        f"CONFLICT (GO-AROUND): {obs.name} ({obs.height_agl:.0f}m AGL, {dist_past_rwy:.0f}m past rwy) -> clr={clr:.1f}m!"
+                    )
         elif 0.0 <= along <= loiter_dist and cross <= (corridor_half_w_m + obs.radius_m):
             idx = int(np.argmin(np.abs(dists - along)))
             obs_top_rel = float(terr_rel[idx] + obs.height_agl)

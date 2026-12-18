@@ -43,8 +43,9 @@
     html, body {
       margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
       background: var(--bg); color: var(--text);
-      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
     }
 
@@ -59,7 +60,8 @@
     .tb-group { display: flex; align-items: center; gap: 5px; }
     .tb-btn {
       background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+      border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px;
     }
     .tb-btn:hover { border-color: var(--accent); }
     .tb-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
@@ -73,7 +75,8 @@
     }
     .top-tab {
       background: transparent; color: var(--muted); border: none;
-      border-radius: 7px; padding: 5px 14px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      border-radius: 7px; padding: 5px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
     }
     .top-tab:hover { color: var(--text); }
     .top-tab.active {
@@ -97,7 +100,7 @@
 
     .status-pill {
       padding: 4px 10px; border-radius: 7px; font-size: 11px; font-weight: 700;
-      font-family: Consolas, monospace; background: rgba(34,197,94,0.14); color: #22c55e;
+      font-family: "Cascadia Mono", Consolas, monospace; background: rgba(34,197,94,0.14); color: #22c55e;
       border: 1px solid rgba(34,197,94,0.45); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .status-pill.bad {
@@ -127,10 +130,10 @@
       display: flex; justify-content: space-between; align-items: center;
       color: var(--muted); font-size: 10.5px; margin-bottom: 2px;
     }
-    .field label b { color: var(--text); font-family: Consolas, monospace; }
+    .field label b { color: var(--text); font-family: "Cascadia Mono", Consolas, monospace; }
     input[type="number"], input[type="text"], select {
       width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 4px 6px; font-size: 11.5px; font-family: Consolas, monospace;
+      border-radius: 6px; padding: 4px 6px; font-size: 11.5px; font-family: "Cascadia Mono", Consolas, monospace;
     }
     input[type="number"]:focus, input[type="text"]:focus, select:focus {
       outline: none; border-color: var(--accent);
@@ -142,7 +145,7 @@
       font-size: 10.5px; cursor: pointer; font-weight: 600;
     }
     .link-btn:hover { text-decoration: underline; }
-    .sub-note { font-size: 10.5px; color: var(--muted); font-family: Consolas, monospace; margin-top: 2px; }
+    .sub-note { font-size: 10.5px; color: var(--muted); font-family: "Cascadia Mono", Consolas, monospace; margin-top: 2px; }
 
     .obs-list { display: flex; flex-direction: column; gap: 4px; max-height: 130px; overflow-y: auto; margin-top: 5px; }
     .obs-row {
@@ -163,7 +166,7 @@
     .metrics-bar {
       height: 30px; flex-shrink: 0; background: var(--surface-2); border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
-      font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
+      font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; color: var(--muted);
     }
     .metrics-bar b { color: var(--text); }
 
@@ -181,10 +184,10 @@
       height: 280px; min-height: 140px; max-height: 70vh; flex-shrink: 0;
       background: var(--plot-bg); display: flex; flex-direction: column;
     }
-    #terrPlot, #terrPlotFull { width: 100%; flex: 1; min-height: 0; }
+    #terrPlot, #terrPlotFull, #missionPlot { width: 100%; flex: 1; min-height: 0; }
 
     .tbl-scroll { flex: 1; overflow: auto; padding: 8px; }
-    table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 11.5px; }
+    table { width: 100%; border-collapse: collapse; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11.5px; }
     th {
       position: sticky; top: 0; text-align: left; color: var(--accent); background: var(--surface-2);
       padding: 7px 8px; border-bottom: 1px solid var(--border); font-weight: 700;
@@ -194,7 +197,7 @@
 
     .wp-pin {
       width: 22px; height: 22px; border-radius: 50%; background: #eab308; color: #0f172a;
-      border: 2px solid #ffffff; font-family: Consolas, monospace; font-size: 10.5px; font-weight: 800;
+      border: 2px solid #ffffff; font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; font-weight: 800;
       display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.75);
     }
     .wp-pin.mission { background: #0284c7; color: #ffffff; border-color: #e0f2fe; }
@@ -241,16 +244,16 @@
     .rwy-pop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
     .rwy-pop-grid label { display: block; font-size: 10px; color: var(--muted); margin-bottom: 2px; }
 
-    /* Small Compass & Wind Overlay on Map */
+    /* Aviation HSI Compass & Wind Overlay on Map */
     .compass-box {
       position: absolute; bottom: 12px; left: 12px; z-index: 900; pointer-events: none;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-      padding: 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.45); opacity: 0.92;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 8px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.55); opacity: 0.94;
     }
     .compass-lbl {
-      font-family: Consolas, monospace; font-size: 10px; color: var(--text);
-      text-align: center; line-height: 1.3;
+      font-family: "Cascadia Mono", Consolas, monospace; font-size: 10px; color: var(--text);
+      text-align: center; line-height: 1.35;
     }
 
     /* Map Distance Measure Pill */
@@ -258,7 +261,7 @@
       position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 920;
       display: none; align-items: center; gap: 8px;
       background: var(--surface); border: 1px solid #38bdf8; border-radius: 8px;
-      padding: 4px 10px; font-family: Consolas, monospace; font-size: 11px; color: var(--text);
+      padding: 4px 10px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; color: var(--text);
       box-shadow: 0 4px 14px rgba(0,0,0,0.55);
     }
     .measure-bar.active { display: flex; }
@@ -275,7 +278,7 @@
     }
     .analysis-body {
       padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
-      font-family: Consolas, monospace; font-size: 12.5px;
+      font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px;
     }
     .an-grp { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
     .an-grp:last-child { border-bottom: none; padding-bottom: 0; }
@@ -289,31 +292,66 @@
     <!-- TOP BAR -->
     <div class="topbar">
       <div class="tb-group">
-        <button class="tb-btn" onclick="loadBin()">Load .bin</button>
-        <button class="tb-btn" onclick="importWps()">Import WPs</button>
-        <button class="tb-btn primary" onclick="exportWps()">Export WPs</button>
-        <button class="tb-btn" onclick="saveSite()">Save</button>
-        <button class="tb-btn" onclick="loadSite()">Load</button>
-        <button class="tb-btn" onclick="fetchDem()">DEM</button>
+        <button class="tb-btn" onclick="loadBin()" title="Load TECS Params from .bin Log">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          .bin
+        </button>
+        <button class="tb-btn" onclick="importWps()" title="Import Mission Planner .waypoints">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Import
+        </button>
+        <button class="tb-btn primary" onclick="exportWps()" title="Export Unified QGC WPL 110 .waypoints">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export
+        </button>
+        <button class="tb-btn" onclick="saveSite()" title="Save Site &amp; Obstacles (.json)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        </button>
+        <button class="tb-btn" onclick="loadSite()" title="Load Site &amp; Obstacles (.json)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="tb-btn" onclick="fetchDem()" title="Refresh Terrain DEM">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
         <div class="frame-pill-box" title="Global Altitude Frame (Relative / Absolute / Terrain)">
           <span class="frame-pill-lbl">ALT</span>
-          <button class="frame-btn active" id="fb_3" onclick="applyFrameAll(3)">Rel</button>
+          <button class="frame-btn" id="fb_3" onclick="applyFrameAll(3)">Rel</button>
           <button class="frame-btn" id="fb_0" onclick="applyFrameAll(0)">Abs</button>
-          <button class="frame-btn" id="fb_10" onclick="applyFrameAll(10)">Terrain</button>
+          <button class="frame-btn active" id="fb_10" onclick="applyFrameAll(10)">Terrain</button>
         </div>
       </div>
 
       <!-- FILLETED CORNERED TAB BOX -->
       <div class="tab-pill-box">
-        <button class="top-tab active" onclick="showTab(0)">Flight Map</button>
-        <button class="top-tab" onclick="showTab(1)">Elevation Profile</button>
-        <button class="top-tab" onclick="showTab(2)">Mission Waypoints</button>
+        <button class="top-tab active" onclick="showTab(0)" title="Flight Map &amp; Workspace">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+          Map
+        </button>
+        <button class="top-tab" onclick="showTab(1)" title="Full Elevation Profile">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Profile
+        </button>
+        <button class="top-tab" onclick="showTab(2)" title="Mission Waypoints Table">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          Waypoints
+        </button>
       </div>
 
       <div class="tb-group">
-        <button class="tb-btn" id="measureBtn" onclick="toggleMeasure()">Measure</button>
-        <button class="tb-btn" id="analysisBtn" onclick="toggleAnalysis()">Landing Analysis</button>
-        <button class="tb-btn" id="themeBtn" onclick="toggleTheme()">Light Mode</button>
+        <button class="tb-btn" id="measureBtn" onclick="toggleMeasure()" title="Measure Distance &amp; Bearing on Map">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
+        </button>
+        <button class="tb-btn" id="analysisBtn" onclick="toggleAnalysis()" title="Landing &amp; Dispersion Analysis">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        </button>
+        <button class="tb-btn" id="themeBtn" onclick="toggleTheme()" title="Switch to Light Mode" style="display:flex;align-items:center;padding:4px 7px;">
+          <svg id="themeSvg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+        </button>
         <div class="status-pill" id="statusPill">CLEAR</div>
       </div>
     </div>
@@ -423,24 +461,14 @@
             <div class="field"><label>Canopy Height (m)</label><input type="number" id="surrIn" step="2" min="0" value="0" onchange="sendParams(false)" /></div>
             <div class="field"><label>Safety Margin (m)</label><input type="number" id="marginIn" step="5" value="15" onchange="sendParams(false)" /></div>
           </div>
-          <div class="grid2">
-            <div class="field">
-              <label>Map Click (Ctrl=Obs)</label>
-              <select id="clickMode">
-                <option value="wp" selected>Add Mission WP</option>
-                <option value="obs">Add Obstacle</option>
-                <option value="td">Move Touchdown</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Obstacle Type</label>
-              <select id="obsType">
-                <option value="Tree">Tree</option>
-                <option value="House">Building</option>
-                <option value="Tower">Tower</option>
-                <option value="Obs">Custom</option>
-              </select>
-            </div>
+          <div class="field">
+            <label>Obstacle Type</label>
+            <select id="obsType">
+              <option value="Tree">Tree (Coconut)</option>
+              <option value="House">Building</option>
+              <option value="Tower">Tower</option>
+              <option value="Obs">Custom</option>
+            </select>
           </div>
           <div class="grid2">
             <div class="field"><label>Height AGL (m)</label><input type="number" id="obsH" value="20" step="2" /></div>
@@ -473,27 +501,29 @@
               <button class="tb-btn" style="padding:2px 7px;font-size:10px;" onclick="toggleMeasure()">Done</button>
             </div>
             <div class="compass-box" id="compassBox">
-              <svg id="compassSvg" width="82" height="82" viewBox="0 0 100 100">
-                <circle cx="50" cy="50" r="44" fill="none" stroke="var(--border)" stroke-width="2" />
-                <circle cx="50" cy="50" r="34" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,3" />
-                <text x="50" y="14" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace" font-weight="700">N</text>
-                <text x="88" y="53" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">E</text>
-                <text x="50" y="94" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">S</text>
-                <text x="12" y="53" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas,monospace">W</text>
-                <!-- Landing Heading Needle (Green) -->
-                <g id="cmpHdg" transform="rotate(90 50 50)">
-                  <line x1="50" y1="50" x2="50" y2="18" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" />
-                  <polygon points="50,13 46,22 54,22" fill="#22c55e" />
-                </g>
+              <svg id="compassSvg" width="108" height="108" viewBox="0 0 120 120">
+                <circle cx="60" cy="60" r="54" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+                <circle cx="60" cy="60" r="40" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,3" />
+                <g id="cmpTicks"></g>
+                <text x="60" y="17" text-anchor="middle" fill="#ef4444" font-size="9.5" font-family="'Cascadia Mono',Consolas,monospace" font-weight="800">N</text>
+                <text x="104" y="63" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="'Cascadia Mono',Consolas,monospace" font-weight="700">E</text>
+                <text x="60" y="109" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="'Cascadia Mono',Consolas,monospace" font-weight="700">S</text>
+                <text x="16" y="63" text-anchor="middle" fill="var(--muted)" font-size="9" font-family="'Cascadia Mono',Consolas,monospace" font-weight="700">W</text>
                 <!-- Wind FROM Needle (Cyan, points from wind origin toward center) -->
-                <g id="cmpWind" transform="rotate(90 50 50)">
-                  <line x1="50" y1="15" x2="50" y2="42" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="3,2" />
-                  <polygon points="50,45 46,37 54,37" fill="#38bdf8" />
+                <g id="cmpWind" transform="rotate(90 60 60)">
+                  <line x1="60" y1="18" x2="60" y2="48" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+                  <polygon points="60,52 55.5,43 64.5,43" fill="#38bdf8" />
                 </g>
-                <circle cx="50" cy="50" r="3.5" fill="var(--text)" />
+                <!-- Landing Heading Needle + Aircraft Bug (Green) -->
+                <g id="cmpHdg" transform="rotate(90 60 60)">
+                  <line x1="60" y1="60" x2="60" y2="22" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round" />
+                  <polygon points="60,16 55,25 65,25" fill="#22c55e" />
+                  <line x1="60" y1="60" x2="60" y2="78" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="2,2" opacity="0.6" />
+                </g>
+                <circle cx="60" cy="60" r="4" fill="var(--text)" stroke="var(--bg)" stroke-width="1.2" />
               </svg>
               <div class="compass-lbl" id="compassLbl">
-                <span style="color:#22c55e;">HDG 090°</span><br />
+                <span style="color:#22c55e;font-weight:700;">HDG 090° · RWY 09</span><br />
                 <span style="color:#38bdf8;">WND 0.0 m/s @ 090°</span>
               </div>
             </div>
@@ -504,14 +534,18 @@
               <div class="dock-pills">
                 <button class="dock-tab active" onclick="showBottomTab(0)">Elevation &amp; Clearance</button>
                 <button class="dock-tab" onclick="showBottomTab(1)">Waypoints</button>
+                <button class="dock-tab" onclick="showBottomTab(2)">Mission Terrain</button>
               </div>
-              <span style="font-size:10.5px;color:var(--muted);font-family:Consolas,monospace;">Click: Add WP · Ctrl+Click: Add Obstacle · Right-Click: Menu · Del: Remove</span>
+              <span style="font-size:10.5px;color:var(--muted);font-family:Consolas,monospace;">Click: Add Waypoint · Ctrl+Click: Add Obstacle · Right-Click: Menu · Del: Remove</span>
             </div>
             <div class="dock-pane active" id="dock-0">
               <div id="terrPlot"></div>
             </div>
             <div class="dock-pane" id="dock-1" style="background:var(--surface);">
               <div class="tbl-scroll" id="dockWpHost"></div>
+            </div>
+            <div class="dock-pane" id="dock-2">
+              <div id="missionPlot"></div>
             </div>
           </div>
         </div>
@@ -530,7 +564,7 @@
               <select id="globalFrame" style="width:108px;padding:3px 5px;" onchange="applyFrameAll()">
                 <option value="3">Relative (3)</option>
                 <option value="0">Absolute (0)</option>
-                <option value="10">Terrain (10)</option>
+                <option value="10" selected>Terrain (10)</option>
               </select>
               <button class="tb-btn" onclick="applyFrameAll()" title="Apply selected frame to ALL Mission & Auto-Land waypoints">Apply All</button>
               <span style="font-size:10.5px;color:var(--muted);">| Hold:</span>
@@ -615,31 +649,16 @@
         addMeasurePoint(e.latlng);
         return;
       }
-      const mode = document.getElementById("clickMode").value;
+      if (!bridge) return;
       if (e.originalEvent.ctrlKey) {
-        if (bridge) {
-          bridge.addObstacle(
-            e.latlng.lat, e.latlng.lng,
-            parseFloat(document.getElementById("obsH").value),
-            parseFloat(document.getElementById("obsR").value),
-            document.getElementById("obsType").value
-          );
-        }
-        return;
-      }
-      if (mode === "td") {
-        document.getElementById("latIn").value = e.latlng.lat.toFixed(6);
-        document.getElementById("lonIn").value = e.latlng.lng.toFixed(6);
-        sendParams(true);
-      } else if (mode === "wp" && bridge) {
-        bridge.addMissionWp(e.latlng.lat, e.latlng.lng);
-      } else if (bridge) {
         bridge.addObstacle(
           e.latlng.lat, e.latlng.lng,
           parseFloat(document.getElementById("obsH").value),
           parseFloat(document.getElementById("obsR").value),
           document.getElementById("obsType").value
         );
+      } else {
+        bridge.addMissionWp(e.latlng.lat, e.latlng.lng);
       }
     });
 
@@ -734,6 +753,49 @@
       if (!isNaN(cw)) document.getElementById("corrWIn").value = cw;
       map.closePopup();
       sendParams(true);
+    }
+
+    function obstacleSvg(name, isSel) {
+      const n = (name || "").toLowerCase();
+      const ring = isSel
+        ? "drop-shadow(0 0 5px #22c55e) drop-shadow(0 0 2px #fff)"
+        : "drop-shadow(0 2px 3px rgba(0,0,0,0.9))";
+      if (n.includes("tree") || n.includes("coco") || n.includes("palm")) {
+        // Kanyakumari Coconut Palm Tree SVG
+        return `<svg width="30" height="32" viewBox="0 0 32 34" style="filter:${ring};">
+          <ellipse cx="16" cy="31" rx="6" ry="2" fill="rgba(0,0,0,0.45)"/>
+          <path d="M15 31 C14 23, 15.5 17, 17 11" stroke="#78350f" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+          <path d="M15 31 C14 23, 15.5 17, 17 11" stroke="#b45309" stroke-width="1.4" stroke-dasharray="1.5,2.5" fill="none"/>
+          <path d="M17 11 C12 7, 7 8, 4 12 C8 10, 12 10, 17 11 Z" fill="#15803d"/>
+          <path d="M17 11 C13 4, 8 4, 6 6 C10 6, 13 8, 17 11 Z" fill="#22c55e"/>
+          <path d="M17 11 C18 4, 22 4, 25 6 C21 6, 19 8, 17 11 Z" fill="#22c55e"/>
+          <path d="M17 11 C22 7, 26 9, 28 13 C24 11, 21 10, 17 11 Z" fill="#16a34a"/>
+          <path d="M17 11 C21 13, 23 16, 24 19 C21 16, 19 14, 17 11 Z" fill="#15803d"/>
+          <path d="M17 11 C12 13, 10 16, 9 19 C12 16, 14 14, 17 11 Z" fill="#166534"/>
+          <circle cx="15.8" cy="12.2" r="1.5" fill="#713f12"/><circle cx="18.0" cy="12.5" r="1.4" fill="#854d0e"/><circle cx="16.8" cy="13.6" r="1.3" fill="#713f12"/>
+        </svg>`;
+      }
+      if (n.includes("house") || n.includes("bldg") || n.includes("build")) {
+        // Simple, elegant Building / Home SVG
+        return `<svg width="24" height="24" viewBox="0 0 24 24" style="filter:${ring};">
+          <path d="M12 3 L3 11 H6 V20 H18 V11 H21 Z" fill="#1e293b" stroke="#f8fafc" stroke-width="1.6" stroke-linejoin="round"/>
+          <rect x="10.2" y="14" width="3.6" height="6" rx="0.5" fill="#94a3b8"/>
+        </svg>`;
+      }
+      if (n.includes("tower") || n.includes("mast") || n.includes("pole")) {
+        // Simple, elegant Tower SVG
+        return `<svg width="24" height="26" viewBox="0 0 24 26" style="filter:${ring};">
+          <path d="M7.5 6.5 A6.5 6.5 0 0 1 16.5 6.5" stroke="#38bdf8" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          <path d="M12 7 L8.5 23 M12 7 L15.5 23 M9.8 17 H14.2" stroke="#f8fafc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="12" cy="7" r="2.2" fill="#ef4444" stroke="#ffffff" stroke-width="1"/>
+        </svg>`;
+      }
+      // Custom Obstacle Hazard SVG
+      return `<svg width="26" height="26" viewBox="0 0 26 26" style="filter:${ring};">
+        <polygon points="13,3 24,22 2,22" fill="#ef4444" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
+        <line x1="13" y1="9.5" x2="13" y2="15.5" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="13" cy="18.8" r="1.3" fill="#ffffff"/>
+      </svg>`;
     }
 
     function selectItem(type, idx) {
@@ -839,9 +901,31 @@
       document.getElementById("analysisPop").classList.toggle("open");
     }
 
+    const SUN_SVG = `<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>`;
+    const MOON_SVG = `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`;
+
+    // Populate 36 HSI degree ticks (10-deg minor, 30-deg major)
+    (function initCompassTicks() {
+      const g = document.getElementById("cmpTicks");
+      if (!g) return;
+      let html = "";
+      for (let d = 0; d < 360; d += 10) {
+        const major = (d % 30 === 0);
+        const r1 = major ? 48 : 51;
+        const r2 = 54;
+        const rad = (d - 90) * Math.PI / 180;
+        const x1 = (60 + r1 * Math.cos(rad)).toFixed(1), y1 = (60 + r1 * Math.sin(rad)).toFixed(1);
+        const x2 = (60 + r2 * Math.cos(rad)).toFixed(1), y2 = (60 + r2 * Math.sin(rad)).toFixed(1);
+        html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--muted)" stroke-width="${major ? 1.4 : 0.8}" opacity="${major ? 0.85 : 0.45}"/>`;
+      }
+      g.innerHTML = html;
+    })();
+
     function toggleTheme() {
       const isLight = document.body.classList.toggle("light");
-      document.getElementById("themeBtn").textContent = isLight ? "Dark Mode" : "Light Mode";
+      const btn = document.getElementById("themeBtn");
+      btn.title = isLight ? "Switch to Dark Mode" : "Switch to Light Mode";
+      document.getElementById("themeSvg").innerHTML = isLight ? MOON_SVG : SUN_SVG;
       if (lastData) drawActiveGraphs(lastData);
     }
 
@@ -867,13 +951,20 @@
       if (i === 1) {
         document.getElementById("dockWpHost").appendChild(document.getElementById("wpTable"));
       } else if (lastData) {
-        setTimeout(() => { Plotly.Plots.resize("terrPlot"); drawTerrain(lastData, "terrPlot"); }, 30);
+        setTimeout(() => drawActiveGraphs(lastData), 30);
       }
     }
 
     function drawActiveGraphs(data) {
       if (activeTab === 0 && bottomTab === 0) drawTerrain(data, "terrPlot");
+      if (activeTab === 0 && bottomTab === 2 && data.mission_prof) drawMissionTerrain(data.mission_prof);
       if (activeTab === 1) drawTerrain(data, "terrPlotFull");
+    }
+
+    function updateMissionProfile(prof) {
+      if (!lastData) return;
+      lastData.mission_prof = prof;
+      if (activeTab === 0 && bottomTab === 2) drawMissionTerrain(prof);
     }
 
     function onHdgSlide(val) {
@@ -1038,10 +1129,12 @@
       const hdgDeg = Math.round(data.hdg);
       const wndDir = Math.round(data.wind_dir ?? 90);
       const wndSpd = (data.wind_spd ?? 0).toFixed(1);
-      document.getElementById("cmpHdg").setAttribute("transform", `rotate(${hdgDeg} 50 50)`);
-      document.getElementById("cmpWind").setAttribute("transform", `rotate(${wndDir} 50 50)`);
+      document.getElementById("cmpHdg").setAttribute("transform", `rotate(${hdgDeg} 60 60)`);
+      document.getElementById("cmpWind").setAttribute("transform", `rotate(${wndDir} 60 60)`);
       document.getElementById("compassLbl").innerHTML =
-        `<span style="color:#22c55e;">HDG ${String(hdgDeg).padStart(3, "0")}°</span><br /><span style="color:#38bdf8;">WND ${wndSpd} m/s @ ${String(wndDir).padStart(3, "0")}°</span>`;
+        `<span style="color:#22c55e;font-weight:700;">HDG ${String(hdgDeg).padStart(3, "0")}° · RWY ${rnMain}</span><br />` +
+        `<span style="color:#38bdf8;">WND ${wndSpd} m/s @ ${String(wndDir).padStart(3, "0")}°</span><br />` +
+        `<span style="color:var(--muted);">HW ${hw >= 0 ? "+" : ""}${hw.toFixed(1)} · XW ${xw.toFixed(1)}</span>`;
       document.getElementById("hudSlope").textContent = `${data.slope_deg.toFixed(1)}° (${data.glide_ratio.toFixed(1)}:1)`;
       document.getElementById("hudSink").textContent = `${data.target_sink.toFixed(2)} m/s`;
       document.getElementById("hudDist").textContent = `${data.approach_dist.toFixed(0)} m`;
@@ -1159,7 +1252,7 @@
           const mk = L.marker([w.lat, w.lon], {
             draggable: true,
             icon: L.divIcon({ className: "", html: `<div class="${cls}">${w.seq}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
-          }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m${radInfo} (Click=Select/Del, Drag=Move)`).addTo(planLayer);
+          }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m${radInfo}`).addTo(planLayer);
           mk.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("wp", w.idx); });
           mk.on("dragend", ev => {
             const ll = ev.target.getLatLng();
@@ -1176,7 +1269,7 @@
       }
       if (data.runway_poly && data.runway_poly.length === 4) {
         const rwyLayer = L.polygon(data.runway_poly, { color: "#f8fafc", weight: 1.8, fillColor: "#0f172a", fillOpacity: 0.72 })
-          .bindTooltip(`RWY ${rnMain}/${rnOpp} (${(data.rwy_len ?? 100).toFixed(0)}m × ${(data.rwy_w ?? 20).toFixed(0)}m) — Click to Edit`).addTo(planLayer);
+          .bindTooltip(`RWY ${rnMain}/${rnOpp} (${(data.rwy_len ?? 100).toFixed(0)}m × ${(data.rwy_w ?? 20).toFixed(0)}m)`).addTo(planLayer);
         rwyLayer.on("click", ev => { L.DomEvent.stopPropagation(ev); openRunwayPopup(ev.latlng); });
       }
       if (data.rwy_end) {
@@ -1195,14 +1288,26 @@
             iconSize: [52, 18], iconAnchor: [26, 9]
           })
         }).addTo(planLayer);
-        L.marker(data.rwy_end, {
-          interactive: false,
+        // Draggable Heading Rotate Handle at runway end
+        const hdgHandle = L.marker(data.rwy_end, {
+          draggable: true,
           icon: L.divIcon({
             className: "",
-            html: `<div style="background:rgba(15,23,42,0.88);color:#e5e7eb;border:1px solid #94a3b8;border-radius:4px;padding:0px 4px;font-family:Consolas,monospace;font-weight:700;font-size:10.5px;white-space:nowrap;box-shadow:0 1px 3px #000;">${rnOpp}</div>`,
-            iconSize: [26, 16], iconAnchor: [13, 8]
+            html: `<div style="width:22px;height:22px;border-radius:50%;background:rgba(15,23,42,0.92);color:#22c55e;border:1.5px solid #22c55e;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:grab;box-shadow:0 1px 4px #000;" title="Drag to rotate Runway Heading">${rnOpp}</div>`,
+            iconSize: [22, 22], iconAnchor: [11, 11]
           })
-        }).addTo(planLayer);
+        }).bindTooltip(`RWY ${rnOpp}`).addTo(planLayer);
+        hdgHandle.on("dragend", ev => {
+          const ll = ev.target.getLatLng();
+          const lat1 = data.td[0] * Math.PI / 180, lat2 = ll.lat * Math.PI / 180;
+          const dLon = (ll.lng - data.td[1]) * Math.PI / 180;
+          const y = Math.sin(dLon) * Math.cos(lat2);
+          const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+          const brg = Math.round(((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360);
+          document.getElementById("hdgIn").value = brg;
+          document.getElementById("hdgLbl").textContent = `${String(brg).padStart(3, "0")}° (RWY ${rwyNum(brg)})`;
+          sendParams(true);
+        });
       }
       if (data.dispersion_poly && data.dispersion_poly.length === 4) {
         L.polygon(data.dispersion_poly, { color: "#f59e0b", weight: 1.5, dashArray: "3,3", fillColor: "#f59e0b", fillOpacity: 0.28 })
@@ -1222,7 +1327,7 @@
         const mk = L.marker([w.lat, w.lon], {
           draggable: isLand,
           icon: L.divIcon({ className: "", html: `<div class="${cls}">${w.seq}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
-        }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m AGL${isLand ? " (Drag to move)" : ""}`).addTo(planLayer);
+        }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m AGL`).addTo(planLayer);
 
         if (isLand) {
           mk.on("dragend", ev => {
@@ -1245,11 +1350,11 @@
         const pin = L.marker([o.lat, o.lon], {
           draggable: true,
           icon: L.divIcon({
-            className: "",
-            html: `<div class="obs-pin${isSel ? " selected" : ""}" style="width:11px;height:11px;border-radius:2px;background:#ef4444;border:1.5px solid #fff;"></div>`,
-            iconSize: [11, 11], iconAnchor: [5, 5]
+            className: "obs-pin" + (isSel ? " selected" : ""),
+            html: `<div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;">${obstacleSvg(o.name, isSel)}</div>`,
+            iconSize: [28, 28], iconAnchor: [14, 14]
           })
-        }).bindTooltip(`${o.name} (${o.height}m) — Click=Select/Del, Drag=Move`).addTo(planLayer);
+        }).bindTooltip(`${o.name}: ${o.height}m AGL`).addTo(planLayer);
         pin.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("obs", o.idx); });
         pin.on("dragend", ev => {
           const ll = ev.target.getLatLng();
@@ -1323,8 +1428,9 @@
 
       const isConflict = data.conflict_msg.includes("CONFLICT") || data.conflict_msg.includes("<");
       const layout = {
+        datarevision: Date.now(),
         paper_bgcolor: bgCol, plot_bgcolor: bgCol,
-        font: { color: fontCol, size: 10.5, family: "Consolas, monospace" },
+        font: { color: fontCol, size: 10.5, family: "'Cascadia Mono', Consolas, monospace" },
         margin: { l: 58, r: 24, t: 48, b: 42 },
         xaxis: {
           title: "Distance to Touchdown (m)", gridcolor: gridCol,
@@ -1359,6 +1465,55 @@
       };
 
       Plotly.react(targetId, traces, layout, { responsive: true, displayModeBar: false });
+      Plotly.Plots.resize(targetId);
+    }
+
+    function drawMissionTerrain(prof) {
+      if (typeof Plotly === "undefined" || !prof || !prof.dists || prof.dists.length < 2) return;
+      const isLight = document.body.classList.contains("light");
+      const bgCol = isLight ? "#ffffff" : "#0e1116";
+      const gridCol = isLight ? "#e2e8f0" : "#1e242d";
+      const fontCol = isLight ? "#1e293b" : "#cbd5e1";
+      const greenMain = isLight ? "#16a34a" : "#22c55e";
+      const redMain = isLight ? "#dc2626" : "#ef4444";
+
+      const yMin = Math.min(0, ...prof.terr) - 5;
+      const yMax = Math.max(...prof.alts, ...prof.terr) + 12;
+      const shapes = (prof.marks || []).map(m => ({
+        type: "line", x0: m.d, x1: m.d, y0: 0, y1: 1, yref: "paper",
+        line: { color: gridCol, width: 1, dash: "dot" }
+      }));
+      const annotations = (prof.marks || []).map(m => ({
+        x: m.d, y: 0.98, yref: "paper", text: m.label, showarrow: false,
+        xanchor: "center", yanchor: "top", font: { color: fontCol, size: 9 }
+      }));
+
+      const traces = [
+        {
+          x: prof.dists, y: prof.terr, name: "Route Terrain", type: "scatter", mode: "lines",
+          fill: "tozeroy", fillcolor: "rgba(239,68,68,0.20)",
+          line: { color: redMain, width: 2.0, shape: "spline", smoothing: 0.7 },
+          hovertemplate: "Terrain: %{y:.1f} m<extra></extra>"
+        },
+        {
+          x: prof.dists, y: prof.alts, name: "Mission + Auto-Land Alt", type: "scatter", mode: "lines",
+          line: { color: greenMain, width: 2.6 },
+          hovertemplate: "Planned Alt: %{y:.1f} m<extra></extra>"
+        }
+      ];
+      const layout = {
+        datarevision: Date.now(),
+        paper_bgcolor: bgCol, plot_bgcolor: bgCol,
+        font: { color: fontCol, size: 10.5, family: "'Cascadia Mono', Consolas, monospace" },
+        margin: { l: 58, r: 24, t: 44, b: 40 },
+        xaxis: { title: "Total Route Distance (m)", gridcolor: gridCol, showline: true, linecolor: gridCol, mirror: true },
+        yaxis: { title: "Height rel. Start (m)", gridcolor: gridCol, showline: true, linecolor: gridCol, mirror: true, range: [yMin, yMax] },
+        shapes, annotations,
+        legend: { orientation: "h", x: 0, y: 1.05, yanchor: "bottom", font: { size: 10 } },
+        hovermode: "x unified"
+      };
+      Plotly.react("missionPlot", traces, layout, { responsive: true, displayModeBar: false });
+      Plotly.Plots.resize("missionPlot");
     }
 
     window.addEventListener("resize", () => {

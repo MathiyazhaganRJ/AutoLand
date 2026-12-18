@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import urllib.request
+from pathlib import Path
 from typing import List, Tuple
 
 EARTH_R = 6371000.0
@@ -48,13 +49,35 @@ def along_and_cross_m(
     return along, cross
 
 
+_CACHE_FILE = Path(__file__).resolve().parent / "dem_cache.json"
 _DEM_CACHE: dict[Tuple[float, float], float] = {}
 
 
+def _load_disk_cache() -> None:
+    if _DEM_CACHE or not _CACHE_FILE.exists():
+        return
+    try:
+        raw = json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
+        for k, v in raw.items():
+            lat_s, lon_s = k.split(",")
+            _DEM_CACHE[(float(lat_s), float(lon_s))] = float(v)
+    except Exception:
+        pass
+
+
+def _save_disk_cache() -> None:
+    try:
+        out = {f"{k[0]:.5f},{k[1]:.5f}": v for k, v in _DEM_CACHE.items()}
+        _CACHE_FILE.write_text(json.dumps(out), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def fetch_terrain_profile(points: List[Tuple[float, float]], default_msl: float = 0.0) -> Tuple[List[float], str]:
-    """Fetch MSL elevations (m) for (lat, lon) points via Open-Meteo Elevation API with caching."""
+    """Fetch MSL elevations (m) for (lat, lon) points via Open-Meteo Elevation API with persistent disk cache."""
     if not points:
         return [], "empty"
+    _load_disk_cache()
 
     keys = [(round(p[0], 5), round(p[1], 5)) for p in points]
     missing_idx = [i for i, k in enumerate(keys) if k not in _DEM_CACHE]
@@ -76,6 +99,7 @@ def fetch_terrain_profile(points: List[Tuple[float, float]], default_msl: float 
                 raise ValueError("Invalid DEM response")
             for idx, val in zip(batch_idx, elev):
                 _DEM_CACHE[keys[idx]] = float(val)
+        _save_disk_cache()
         return [_DEM_CACHE[k] for k in keys], "Open-Meteo DEM (Online)"
     except Exception:
         pass

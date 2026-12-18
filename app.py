@@ -26,14 +26,76 @@ DEFAULT_LON = 77.31299391847618
 class _DemWorker(QThread):
     done = Signal(int, list, str)
 
-    def __init__(self, req_id: int, coords: List[tuple[float, float]]) -> None:
+    def __init__(self, req_id: int, coords: List[tuple[float, float]], app_brg: float, corr_w: float) -> None:
         super().__init__()
         self.req_id = req_id
         self.coords = coords
+        self.app_brg = app_brg
+        self.corr_w = corr_w
 
     def run(self) -> None:
-        elevs, src = fetch_terrain_profile(self.coords, default_msl=0.0)
+        n = len(self.coords)
+        left_brg = (self.app_brg - 90.0) % 360.0
+        right_brg = (self.app_brg + 90.0) % 360.0
+        left_pts = [dest_point(p[0], p[1], left_brg, self.corr_w) for p in self.coords]
+        right_pts = [dest_point(p[0], p[1], right_brg, self.corr_w) for p in self.coords]
+        all_elevs, src = fetch_terrain_profile(self.coords + left_pts + right_pts, default_msl=0.0)
+        if len(all_elevs) == 3 * n:
+            center, left, right = all_elevs[:n], all_elevs[n : 2 * n], all_elevs[2 * n :]
+            # Keep touchdown point exact; use worst-case across 3-ray corridor elsewhere
+            elevs = [center[0]] + [max(center[i], left[i], right[i]) for i in range(1, n)]
+            if "Online" in src or "Cached" in src:
+                src = src.replace(")", ", 3-Ray)")
+        else:
+            elevs = all_elevs[:n]
         self.done.emit(self.req_id, elevs, src)
+
+
+class _MissionDemWorker(QThread):
+    done = Signal(int, dict)
+
+    def __init__(self, req_id: int, wps: list, td_msl_fallback: float) -> None:
+        super().__init__()
+        self.req_id = req_id
+        self.wps = wps
+        self.td_msl_fallback = td_msl_fallback
+
+    def run(self) -> None:
+        if len(self.wps) < 2:
+            self.done.emit(self.req_id, {})
+            return
+        pts: List[tuple[float, float]] = []
+        dists: List[float] = []
+        alts: List[float] = []
+        wp_marks: List[dict] = []
+        cum_d = 0.0
+        n_legs = len(self.wps) - 1
+        pts_per_leg = max(3, min(12, 84 // max(1, n_legs)))
+        for i in range(n_legs):
+            a, b = self.wps[i], self.wps[i + 1]
+            dn, de = local_xy_m(a["lat"], a["lon"], b["lat"], b["lon"])
+            leg_d = math.hypot(dn, de)
+            if i == 0:
+                wp_marks.append({"d": 0.0, "label": f"WP{a['seq']}"})
+            if leg_d < 1.0:
+                wp_marks.append({"d": round(cum_d, 1), "label": f"WP{b['seq']}"})
+                continue
+            brg = (math.degrees(math.atan2(de, dn)) + 360.0) % 360.0
+            start_s = 0 if i == 0 else 1
+            for s in range(start_s, pts_per_leg + 1):
+                frac = s / pts_per_leg
+                d_along = leg_d * frac
+                pt = dest_point(a["lat"], a["lon"], brg, d_along)
+                pts.append(pt)
+                dists.append(round(cum_d + d_along, 1))
+                alts.append(round(a["alt"] + (b["alt"] - a["alt"]) * frac, 2))
+            cum_d += leg_d
+            wp_marks.append({"d": round(cum_d, 1), "label": f"WP{b['seq']}"})
+
+        elevs, src = fetch_terrain_profile(pts, default_msl=self.td_msl_fallback)
+        base_msl = elevs[0] if elevs else 0.0
+        terr = [round(e - base_msl, 2) for e in elevs]
+        self.done.emit(self.req_id, {"dists": dists, "terr": terr, "alts": alts, "marks": wp_marks, "src": src})
 
 
 class PlannerBridge(QObject):
@@ -157,12 +219,14 @@ class AutoLandPlannerWindow(QMainWindow):
             "rngfnd_landing": False,
             "tecs_pitch_min": -15.0,
             "use_loiter": True,
-            "alt_frame": 3,
+            "alt_frame": 10,
         }
         self._obstacles: List[Obstacle] = []
         self._mission_wps: List[WaypointItem] = []
         self._terrain_msl: List[float] = []
         self._terrain_src: str = "Fetching DEM..."
+        self._mission_prof: dict = {}
+        self._mission_dem_req_id: int = 0
         self._plan: Optional[PlanResult] = None
         self._active_threads: List[_DemWorker] = []
         self._dem_req_id: int = 0
@@ -317,8 +381,6 @@ class AutoLandPlannerWindow(QMainWindow):
             wind_dir_deg=float(s.get("wind_dir", 0.0)),
             runway_len_m=float(s.get("rwy_len", 100.0)),
             runway_width_m=float(s.get("rwy_w", 20.0)),
-            flare_alt_m=float(s.get("flare_alt", 3.0)),
-            flare_sec=float(s.get("flare_sec", 2.0)),
             obstacles=self._obstacles,
         )
         self.state["hdg"] = best_hdg
@@ -335,7 +397,8 @@ class AutoLandPlannerWindow(QMainWindow):
             return
         self._dem_req_id += 1
         req_id = self._dem_req_id
-        th = _DemWorker(req_id, list(self._plan.sample_coords))
+        corr_w = float(self.state.get("corridor_w", 60.0))
+        th = _DemWorker(req_id, list(self._plan.sample_coords), self._plan.approach_bearing_deg, corr_w)
         self._active_threads.append(th)
         th.done.connect(self._on_dem_done)
         th.finished.connect(lambda t=th: self._active_threads.remove(t) if t in self._active_threads else None)
@@ -347,6 +410,26 @@ class AutoLandPlannerWindow(QMainWindow):
         self._terrain_msl = elevs
         self._terrain_src = src
         self._recompute(recenter=False)
+
+    def _fetch_mission_terrain(self, combined_wps: list, td_msl: float) -> None:
+        if len(combined_wps) < 2:
+            self._mission_prof = {}
+            return
+        self._mission_dem_req_id += 1
+        req_id = self._mission_dem_req_id
+        th = _MissionDemWorker(req_id, combined_wps, td_msl)
+        self._active_threads.append(th)
+        th.done.connect(self._on_mission_dem_done)
+        th.finished.connect(lambda t=th: self._active_threads.remove(t) if t in self._active_threads else None)
+        th.start()
+
+    def _on_mission_dem_done(self, req_id: int, prof: dict) -> None:
+        if req_id != self._mission_dem_req_id:
+            return
+        self._mission_prof = prof
+        self.web.page().runJavaScript(
+            f"if (typeof updateMissionProfile === 'function') updateMissionProfile({json.dumps(prof)});"
+        )
 
     def _recompute(self, recenter: bool = False) -> None:
         s = self.state
@@ -511,9 +594,11 @@ class AutoLandPlannerWindow(QMainWindow):
             "obs_bars": obs_bars,
             "wps": wp_rows,
             "mission_wps": mission_rows,
+            "mission_prof": self._mission_prof,
             "obstacles": [{"idx": i, "lat": o.lat, "lon": o.lon, "height": o.height_agl, "radius": o.radius_m, "name": o.name} for i, o in enumerate(self._obstacles)],
         }
         self.web.page().runJavaScript(f"if (typeof syncFromPython === 'function') syncFromPython({json.dumps(payload)});")
+        self._fetch_mission_terrain(mission_rows + wp_rows, td_msl)
 
     def save_site(self) -> None:
         out, _ = QFileDialog.getSaveFileName(self, "Save Landing Area & Obstacles", "landing_site.json", "Landing Site (*.json)")
