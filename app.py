@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import sys
@@ -15,7 +16,8 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
-from planner import Obstacle, PlanResult, WaypointItem, compute_autoland_plan, export_qgc_waypoints, find_best_heading
+from planner import Obstacle, PlanResult, WaypointItem, compute_autoland_plan, export_qgc_waypoints, find_best_heading, simulate_flight_track
+from sky_art import SkyArtResult, compile_sky_art, generate_text_sky_art, parse_svg_strokes
 from terrain import along_and_cross_m, dest_point, fetch_terrain_profile, local_xy_m
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -159,9 +161,21 @@ class PlannerBridge(QObject):
     def clearMission(self) -> None:
         self.win.clear_mission()
 
+    @Slot()
+    def undo(self) -> None:
+        self.win.undo()
+
     @Slot(float, float)
     def addMissionWp(self, lat: float, lon: float) -> None:
         self.win.add_mission_wp(lat, lon)
+
+    @Slot(float, float)
+    def addMissionWpStart(self, lat: float, lon: float) -> None:
+        self.win.add_mission_wp_start(lat, lon)
+
+    @Slot(int)
+    def insertMissionWpBefore(self, idx: int) -> None:
+        self.win.insert_mission_wp_before(idx)
 
     @Slot(int, int, int, float, float, float)
     def updateMissionWp(self, idx: int, cmd: int, frame: int, alt: float, p1: float, p2: float) -> None:
@@ -175,6 +189,10 @@ class PlannerBridge(QObject):
     def moveMissionWpPos(self, idx: int, lat: float, lon: float) -> None:
         self.win.move_mission_wp_pos(idx, lat, lon)
 
+    @Slot(str, float, float)
+    def moveMissionWpsGroup(self, indices_json: str, dlat: float, dlon: float) -> None:
+        self.win.move_mission_wps_group(json.loads(indices_json), dlat, dlon)
+
     @Slot(int, int)
     def moveMissionWpOrder(self, idx: int, delta: int) -> None:
         self.win.move_mission_wp_order(idx, delta)
@@ -186,6 +204,14 @@ class PlannerBridge(QObject):
     @Slot(int, int, float, float)
     def insertHoldAfter(self, idx: int, cmd: int, p1: float, radius: float) -> None:
         self.win.insert_hold_after(idx, cmd, p1, radius)
+
+    @Slot(str)
+    def generateSkyArtText(self, payload_json: str) -> None:
+        self.win.generate_sky_art_text(json.loads(payload_json))
+
+    @Slot(str)
+    def importSkyArtSvg(self, payload_json: str) -> None:
+        self.win.import_sky_art_svg(json.loads(payload_json))
 
 
 class AutoLandPlannerWindow(QMainWindow):
@@ -220,9 +246,14 @@ class AutoLandPlannerWindow(QMainWindow):
             "tecs_pitch_min": -15.0,
             "use_loiter": True,
             "alt_frame": 10,
+            "max_bank": 35.0,
         }
         self._obstacles: List[Obstacle] = []
         self._mission_wps: List[WaypointItem] = []
+        self._sky_ref_strokes: List[list] = []
+        self._sky_summary: dict = {}
+        self._last_sky_cfg: Optional[dict] = None
+        self._undo_stack: List[dict] = []
         self._terrain_msl: List[float] = []
         self._terrain_src: str = "Fetching DEM..."
         self._mission_prof: dict = {}
@@ -252,20 +283,51 @@ class AutoLandPlannerWindow(QMainWindow):
             th.wait(1500)
         super().closeEvent(event)
 
+    def _push_undo(self) -> None:
+        snap = {
+            "state": copy.deepcopy(self.state),
+            "mission_wps": copy.deepcopy(self._mission_wps),
+            "obstacles": copy.deepcopy(self._obstacles),
+            "sky_ref": copy.deepcopy(self._sky_ref_strokes),
+            "sky_sum": copy.deepcopy(self._sky_summary),
+        }
+        self._undo_stack.append(snap)
+        if len(self._undo_stack) > 30:
+            self._undo_stack.pop(0)
+
+    def undo(self) -> None:
+        if not self._undo_stack:
+            return
+        snap = self._undo_stack.pop()
+        self.state = snap["state"]
+        self._mission_wps = snap["mission_wps"]
+        self._obstacles = snap["obstacles"]
+        self._sky_ref_strokes = snap["sky_ref"]
+        self._sky_summary = snap["sky_sum"]
+        self.schedule_dem()
+        self._recompute(recenter=False)
+
     def on_js_params(self, data: dict) -> None:
         fetch_dem = bool(data.pop("fetch_dem", False))
+        sky_dirty = any(k in data and data[k] != self.state.get(k) for k in ("arspd", "max_bank"))
+        if any(k in data and data[k] != self.state.get(k) for k in ("lat", "lon", "hdg")):
+            self._push_undo()
         self.state.update(data)
+        if sky_dirty and self._last_sky_cfg and self._mission_wps:
+            self._regen_sky_from_cfg()
         if fetch_dem:
             self.schedule_dem()
         self._recompute(recenter=False)
 
     def add_obstacle(self, lat: float, lon: float, h: float, r: float, name: str = "Obs") -> None:
+        self._push_undo()
         lbl = f"{name}{len(self._obstacles) + 1}" if name in ("Tree", "House", "Tower", "Obs") else name
         self._obstacles.append(Obstacle(lat, lon, h, r, lbl))
         self._recompute(recenter=False)
 
     def update_obstacle(self, idx: int, name: str, h: float, r: float) -> None:
         if 0 <= idx < len(self._obstacles):
+            self._push_undo()
             self._obstacles[idx].name = name
             self._obstacles[idx].height_agl = max(0.0, float(h))
             self._obstacles[idx].radius_m = max(1.0, float(r))
@@ -273,22 +335,163 @@ class AutoLandPlannerWindow(QMainWindow):
 
     def move_obstacle(self, idx: int, lat: float, lon: float) -> None:
         if 0 <= idx < len(self._obstacles):
+            self._push_undo()
             self._obstacles[idx].lat = float(lat)
             self._obstacles[idx].lon = float(lon)
             self._recompute(recenter=False)
 
     def delete_obstacle(self, idx: int) -> None:
         if 0 <= idx < len(self._obstacles):
+            self._push_undo()
             self._obstacles.pop(idx)
             self._recompute(recenter=False)
 
     def clear_obstacles(self) -> None:
+        if self._obstacles:
+            self._push_undo()
         self._obstacles.clear()
         self._recompute(recenter=False)
 
     def clear_mission(self) -> None:
+        if self._mission_wps:
+            self._push_undo()
         self._mission_wps.clear()
+        self._sky_ref_strokes.clear()
+        self._sky_summary = {}
+        self._last_sky_cfg = None
         self._recompute(recenter=False)
+
+    def _regen_sky_from_cfg(self) -> None:
+        cfg = self._last_sky_cfg
+        if not cfg:
+            return
+        res = compile_sky_art(
+            strokes=cfg["strokes"],
+            center_lat=float(cfg["lat"]),
+            center_lon=float(cfg["lon"]),
+            altitude_m=float(cfg["alt"]),
+            heading_deg=float(cfg["rot"]),
+            airspeed_ms=float(self.state["arspd"]),
+            max_bank_deg=float(self.state["max_bank"]),
+            height_m=float(cfg["height"]),
+            teardrop_corners=bool(cfg["teardrop"]),
+            smoke_servo_ch=int(cfg["servo_ch"]),
+            smoke_pwm_on=int(cfg["pwm_on"]),
+            smoke_pwm_off=int(cfg["pwm_off"]),
+            alt_frame=int(self.state.get("alt_frame", 10)),
+        )
+        self._mission_wps = res.waypoints
+        self._sky_ref_strokes = [[[pt[0], pt[1]] for pt in st] for st in res.ref_strokes_latlon]
+        self._sky_summary = {
+            "r_min": res.r_min_m,
+            "r_design": res.r_design_m,
+            "rec_min_h": res.recommended_min_height_m,
+            "wp_count": len(res.waypoints),
+            "dist_m": res.est_dist_m,
+            "time_s": res.est_time_s,
+            "msg": res.warning_msg,
+            "rec_wp_radius": res.rec_wp_radius_m,
+            "rec_lim_roll_cd": res.rec_lim_roll_cd,
+            "rec_l1_period": res.rec_l1_period,
+            "rec_loiter_rad": res.rec_loiter_rad_m,
+            "rec_airspeed": res.rec_airspeed_ms,
+        }
+
+    def _apply_sky_result(self, res: SkyArtResult) -> None:
+        self._push_undo()
+        self._mission_wps = res.waypoints
+        self._sky_ref_strokes = [[[pt[0], pt[1]] for pt in st] for st in res.ref_strokes_latlon]
+        self._sky_summary = {
+            "r_min": res.r_min_m,
+            "r_design": res.r_design_m,
+            "rec_min_h": res.recommended_min_height_m,
+            "wp_count": len(res.waypoints),
+            "dist_m": res.est_dist_m,
+            "time_s": res.est_time_s,
+            "msg": res.warning_msg,
+            "rec_wp_radius": res.rec_wp_radius_m,
+            "rec_lim_roll_cd": res.rec_lim_roll_cd,
+            "rec_l1_period": res.rec_l1_period,
+            "rec_loiter_rad": res.rec_loiter_rad_m,
+            "rec_airspeed": res.rec_airspeed_ms,
+        }
+        self._recompute(recenter=True)
+
+    def generate_sky_art_text(self, cfg: dict) -> None:
+        from sky_art import _text_to_local_strokes
+        clat = float(cfg.get("lat") or self.state["lat"])
+        clon = float(cfg.get("lon") or self.state["lon"])
+        h_m = float(cfg.get("height", 300.0))
+        self._last_sky_cfg = {
+            "strokes": _text_to_local_strokes(str(cfg.get("text", "RJ")), h_m),
+            "lat": clat, "lon": clon,
+            "alt": float(cfg.get("alt", 120.0)),
+            "rot": float(cfg.get("rot", 0.0)),
+            "height": h_m,
+            "teardrop": bool(cfg.get("teardrop", True)),
+            "servo_ch": int(cfg.get("servo_ch", 0)),
+            "pwm_on": int(cfg.get("pwm_on", 1900)),
+            "pwm_off": int(cfg.get("pwm_off", 1100)),
+        }
+        res = generate_text_sky_art(
+            text=str(cfg.get("text", "RJ")),
+            center_lat=clat,
+            center_lon=clon,
+            altitude_m=float(cfg.get("alt", 120.0)),
+            heading_deg=float(cfg.get("rot", 0.0)),
+            airspeed_ms=float(cfg.get("arspd", self.state["arspd"])),
+            max_bank_deg=float(cfg.get("bank", 35.0)),
+            height_m=float(cfg.get("height", 300.0)),
+            teardrop_corners=bool(cfg.get("teardrop", True)),
+            smoke_servo_ch=int(cfg.get("servo_ch", 0)),
+            smoke_pwm_on=int(cfg.get("pwm_on", 1900)),
+            smoke_pwm_off=int(cfg.get("pwm_off", 1100)),
+            alt_frame=int(self.state.get("alt_frame", 10)),
+        )
+        self._apply_sky_result(res)
+
+    def import_sky_art_svg(self, cfg: dict) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import SVG Line-Art for Sky Art", "", "SVG Files (*.svg);;All Files (*)")
+        if not path:
+            return
+        try:
+            svg_txt = Path(path).read_text(encoding="utf-8")
+            h_m = float(cfg.get("height", 300.0))
+            strokes = parse_svg_strokes(svg_txt, h_m)
+            if not strokes:
+                QMessageBox.warning(self, "Empty SVG", "No valid <path>, <polyline>, <line>, or <circle> strokes found in SVG.")
+                return
+            clat = float(cfg.get("lat") or self.state["lat"])
+            clon = float(cfg.get("lon") or self.state["lon"])
+            self._last_sky_cfg = {
+                "strokes": strokes,
+                "lat": clat, "lon": clon,
+                "alt": float(cfg.get("alt", 120.0)),
+                "rot": float(cfg.get("rot", 0.0)),
+                "height": h_m,
+                "teardrop": bool(cfg.get("teardrop", True)),
+                "servo_ch": int(cfg.get("servo_ch", 0)),
+                "pwm_on": int(cfg.get("pwm_on", 1900)),
+                "pwm_off": int(cfg.get("pwm_off", 1100)),
+            }
+            res = compile_sky_art(
+                strokes=strokes,
+                center_lat=clat,
+                center_lon=clon,
+                altitude_m=float(cfg.get("alt", 120.0)),
+                heading_deg=float(cfg.get("rot", 0.0)),
+                airspeed_ms=float(cfg.get("arspd", self.state["arspd"])),
+                max_bank_deg=float(cfg.get("bank", 35.0)),
+                height_m=h_m,
+                teardrop_corners=bool(cfg.get("teardrop", True)),
+                smoke_servo_ch=int(cfg.get("servo_ch", 0)),
+                smoke_pwm_on=int(cfg.get("pwm_on", 1900)),
+                smoke_pwm_off=int(cfg.get("pwm_off", 1100)),
+                alt_frame=int(self.state.get("alt_frame", 10)),
+            )
+            self._apply_sky_result(res)
+        except Exception as exc:
+            QMessageBox.critical(self, "SVG Import Error", str(exc))
 
     @staticmethod
     def _cmd_name(cmd: int) -> str:
@@ -301,18 +504,41 @@ class AutoLandPlannerWindow(QMainWindow):
             22: "NAV_TAKEOFF",
             31: "NAV_LOITER_TO_ALT",
             177: "DO_JUMP",
+            183: "DO_SET_SERVO",
             189: "DO_LAND_START",
         }.get(cmd, f"CMD_{cmd}")
 
     def add_mission_wp(self, lat: float, lon: float) -> None:
+        self._push_undo()
         default_alt = self._mission_wps[-1].alt_agl if self._mission_wps else (self.state["entry"] + 20.0)
         seq = len(self._mission_wps) + 1
         frm = int(self.state.get("alt_frame", 3))
         self._mission_wps.append(WaypointItem(seq, 16, "NAV_WAYPOINT", float(lat), float(lon), float(default_alt), frame=frm))
         self._recompute(recenter=False)
 
+    def add_mission_wp_start(self, lat: float, lon: float) -> None:
+        self._push_undo()
+        default_alt = self._mission_wps[0].alt_agl if self._mission_wps else (self.state["entry"] + 20.0)
+        frm = int(self.state.get("alt_frame", 3))
+        self._mission_wps.insert(0, WaypointItem(1, 16, "NAV_WAYPOINT", float(lat), float(lon), float(default_alt), frame=frm))
+        self._recompute(recenter=False)
+
+    def insert_mission_wp_before(self, idx: int) -> None:
+        if not (0 <= idx < len(self._mission_wps)):
+            return
+        self._push_undo()
+        ref = self._mission_wps[idx]
+        if idx > 0:
+            prev = self._mission_wps[idx - 1]
+            lat, lon = 0.5 * (prev.lat + ref.lat), 0.5 * (prev.lon + ref.lon)
+        else:
+            lat, lon = dest_point(ref.lat, ref.lon, (self.state["hdg"] + 180.0) % 360.0, 80.0)
+        self._mission_wps.insert(idx, WaypointItem(0, 16, "NAV_WAYPOINT", lat, lon, ref.alt_agl, frame=ref.frame))
+        self._recompute(recenter=False)
+
     def update_mission_wp(self, idx: int, cmd: int, frame: int, alt: float, p1: float, p2: float) -> None:
         if 0 <= idx < len(self._mission_wps):
+            self._push_undo()
             w = self._mission_wps[idx]
             w.cmd = int(cmd)
             w.cmd_name = self._cmd_name(w.cmd)
@@ -323,6 +549,7 @@ class AutoLandPlannerWindow(QMainWindow):
             self._recompute(recenter=False)
 
     def set_mission_frame_all(self, frame: int) -> None:
+        self._push_undo()
         frm = int(frame)
         self.state["alt_frame"] = frm
         for w in self._mission_wps:
@@ -331,22 +558,38 @@ class AutoLandPlannerWindow(QMainWindow):
 
     def move_mission_wp_pos(self, idx: int, lat: float, lon: float) -> None:
         if 0 <= idx < len(self._mission_wps):
+            self._push_undo()
             self._mission_wps[idx].lat = float(lat)
             self._mission_wps[idx].lon = float(lon)
+            self._recompute(recenter=False)
+
+    def move_mission_wps_group(self, indices: list, dlat: float, dlon: float) -> None:
+        if any(isinstance(idx, int) and 0 <= idx < len(self._mission_wps) for idx in indices):
+            self._push_undo()
+        moved = False
+        for idx in indices:
+            if isinstance(idx, int) and 0 <= idx < len(self._mission_wps):
+                self._mission_wps[idx].lat += float(dlat)
+                self._mission_wps[idx].lon += float(dlon)
+                moved = True
+        if moved:
             self._recompute(recenter=False)
 
     def move_mission_wp_order(self, idx: int, delta: int) -> None:
         j = idx + int(delta)
         if 0 <= idx < len(self._mission_wps) and 0 <= j < len(self._mission_wps):
+            self._push_undo()
             self._mission_wps[idx], self._mission_wps[j] = self._mission_wps[j], self._mission_wps[idx]
             self._recompute(recenter=False)
 
     def delete_mission_wp(self, idx: int) -> None:
         if 0 <= idx < len(self._mission_wps):
+            self._push_undo()
             self._mission_wps.pop(idx)
             self._recompute(recenter=False)
 
     def insert_hold_after(self, idx: int, cmd: int, p1: float, radius: float) -> None:
+        self._push_undo()
         if not self._mission_wps:
             lat, lon = self.state["lat"], self.state["lon"]
             alt = self.state["entry"]
@@ -541,6 +784,12 @@ class AutoLandPlannerWindow(QMainWindow):
             })
 
         rwy_end = dest_point(s["lat"], s["lon"], s["hdg"], float(s.get("rwy_len", 100.0)))
+        sim_track, sim_r_min, sim_tight = simulate_flight_track(
+            self._mission_wps + p.waypoints,
+            airspeed_ms=float(s.get("arspd", 16.0)),
+            max_bank_deg=float(s.get("max_bank", 35.0)),
+        )
+
         payload = {
             "td": [s["lat"], s["lon"]],
             "rwy_end": [rwy_end[0], rwy_end[1]],
@@ -571,6 +820,10 @@ class AutoLandPlannerWindow(QMainWindow):
             "tecs_pitch_min": float(s.get("tecs_pitch_min", -15.0)),
             "use_loiter": bool(s.get("use_loiter", True)),
             "alt_frame": alt_frame,
+            "max_bank": float(s.get("max_bank", 35.0)),
+            "sim_track": [[pt[0], pt[1]] for pt in sim_track],
+            "sim_r_min": sim_r_min,
+            "sim_tight": sim_tight,
             "flare_start_agl": p.flare_start_agl,
             "flare_dist_m": p.flare_dist_m,
             "flare_point": [p.flare_point[0], p.flare_point[1]],
@@ -595,6 +848,8 @@ class AutoLandPlannerWindow(QMainWindow):
             "wps": wp_rows,
             "mission_wps": mission_rows,
             "mission_prof": self._mission_prof,
+            "sky_ref_strokes": self._sky_ref_strokes,
+            "sky_summary": self._sky_summary,
             "obstacles": [{"idx": i, "lat": o.lat, "lon": o.lon, "height": o.height_agl, "radius": o.radius_m, "name": o.name} for i, o in enumerate(self._obstacles)],
         }
         self.web.page().runJavaScript(f"if (typeof syncFromPython === 'function') syncFromPython({json.dumps(payload)});")
@@ -658,6 +913,9 @@ class AutoLandPlannerWindow(QMainWindow):
 
         # Keep mission waypoints prior to any existing DO_LAND_START (189) or NAV_LAND (21)
         land_start_idx = next((i for i, w in enumerate(parsed) if w.cmd in (189, 21)), len(parsed))
+        self._last_sky_cfg = None
+        self._sky_ref_strokes.clear()
+        self._sky_summary = {}
         self._mission_wps = [w for w in parsed[:land_start_idx] if w.lat != 0.0 or w.lon != 0.0]
 
         land_wp = next((w for w in reversed(parsed) if w.cmd == 21 and (w.lat != 0.0 or w.lon != 0.0)), None)

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import List, Tuple
 
 import numpy as np
 
-from terrain import along_and_cross_m, dest_point
+from terrain import along_and_cross_m, dest_point, local_xy_m
 
 
 @dataclass
@@ -363,6 +364,129 @@ def find_best_heading(
             best_score = score
             best_hdg = float(hdg)
     return best_hdg
+
+
+def simulate_flight_track(
+    waypoints: List[WaypointItem],
+    airspeed_ms: float,
+    max_bank_deg: float = 35.0,
+) -> Tuple[List[Tuple[float, float]], float, int]:
+    """Compute smooth turn-arc simulated flight track for given airspeed and max bank angle."""
+    nav_wps = [w for w in waypoints if w.cmd not in (183, 177) and (abs(w.lat) > 0.001 or abs(w.lon) > 0.001)]
+    r_min = (max(5.0, airspeed_ms) ** 2) / (9.80665 * math.tan(math.radians(max(10.0, min(70.0, max_bank_deg)))))
+    if len(nav_wps) < 2:
+        return [(w.lat, w.lon) for w in nav_wps], r_min, 0
+
+    track: List[Tuple[float, float]] = []
+    if nav_wps[0].cmd not in (17, 18, 19, 31):
+        track.append((nav_wps[0].lat, nav_wps[0].lon))
+    tight_turns = 0
+    for i in range(0, len(nav_wps) - 1):
+        p1 = nav_wps[i]
+        p2 = nav_wps[i + 1]
+        p0 = nav_wps[i - 1] if i > 0 else p1
+        n1, e1 = local_xy_m(p1.lat, p1.lon, p0.lat, p0.lon)  # vector p1 -> p0
+        n2, e2 = local_xy_m(p1.lat, p1.lon, p2.lat, p2.lon)  # vector p1 -> p2
+        d1, d2 = math.hypot(n1, e1), math.hypot(n2, e2)
+        # Simulate circular loiter orbit for LOITER_UNLIM / TURNS / TIME / TO_ALT
+        if p1.cmd in (17, 18, 19, 31) and d2 >= 1.0:
+            r_loit = abs(p1.p2) if abs(p1.p2) > 5.0 else r_min
+            if r_loit < r_min:
+                tight_turns += 1
+            ccw = p1.p2 < 0
+            out_ang = math.atan2(e2, n2)
+            in_ang = math.atan2(-e1, -n1) if d1 >= 1.0 else out_ang
+            # Radial angle from loiter center to tangent point on circle
+            a_start = in_ang + (math.pi * 0.5 if ccw else -math.pi * 0.5)
+            a_end = out_ang + (math.pi * 0.5 if ccw else -math.pi * 0.5)
+            if ccw:
+                sweep = (a_start - a_end) % (2.0 * math.pi)
+                if sweep < 0.2:
+                    sweep += 2.0 * math.pi
+                # CCW in compass angle (East=pi/2, North=0) decreases azimuth angle
+                da = -sweep - 2.0 * math.pi
+            else:
+                sweep = (a_end - a_start) % (2.0 * math.pi)
+                if sweep < 0.2:
+                    sweep += 2.0 * math.pi
+                da = sweep + 2.0 * math.pi
+            steps = 72
+            for s in range(steps + 1):
+                ang = a_start + da * (s / steps)
+                pn = r_loit * math.cos(ang)
+                pe = r_loit * math.sin(ang)
+                brg = (math.degrees(math.atan2(pe, pn)) + 360.0) % 360.0
+                track.append(dest_point(p1.lat, p1.lon, brg, r_loit))
+            continue
+
+        if i == 0:
+            continue
+
+        if d1 < 1.0 or d2 < 1.0:
+            track.append((p1.lat, p1.lon))
+            continue
+
+        u1n, u1e = n1 / d1, e1 / d1
+        u2n, u2e = n2 / d2, e2 / d2
+        dot = max(-1.0, min(1.0, u1n * u2n + u1e * u2e))
+        theta = math.acos(dot)  # interior angle between incoming and outgoing legs
+        if theta > math.radians(172.0):
+            track.append((p1.lat, p1.lon))
+            continue
+
+        # Sharp ~180 deg U-turn reversal: draw a smooth teardrop loop of radius r_min
+        if theta < math.radians(12.0):
+            tight_turns += 1
+            # Swing out past p1 and laterally by 2*r_min, then rejoin p1->p2
+            perpn, perpe = -u2e, u2n
+            cen_n = -u2n * r_min + perpn * r_min
+            cen_e = -u2e * r_min + perpe * r_min
+            a0 = math.atan2(-perpe, -perpn)
+            for s in range(17):
+                ang = a0 - math.pi * 1.5 * (s / 16.0)
+                pn = cen_n + r_min * math.cos(ang)
+                pe = cen_e + r_min * math.sin(ang)
+                d_pt = math.hypot(pn, pe)
+                brg = (math.degrees(math.atan2(pe, pn)) + 360.0) % 360.0
+                track.append(dest_point(p1.lat, p1.lon, brg, d_pt))
+            continue
+
+        # Tangent setback distance for circular fillet of radius r_min
+        half_t = theta * 0.5
+        tan_dist = r_min / max(0.05, math.tan(half_t))
+        max_setback = min(d1, d2) * 0.48
+        if tan_dist > max_setback:
+            tight_turns += 1
+            tan_dist = max_setback
+        r_eff = tan_dist * math.tan(half_t)
+
+        # Fillet entry & exit points in local NE around p1
+        t1n, t1e = u1n * tan_dist, u1e * tan_dist
+        t2n, t2e = u2n * tan_dist, u2e * tan_dist
+        # Bisector points toward arc center
+        bn, be = u1n + u2n, u1e + u2e
+        bnorm = math.hypot(bn, be)
+        if bnorm < 1e-6:
+            track.append((p1.lat, p1.lon))
+            continue
+        c_dist = r_eff / max(0.05, math.sin(half_t))
+        cn, ce = (bn / bnorm) * c_dist, (be / bnorm) * c_dist
+
+        a1 = math.atan2(t1e - ce, t1n - cn)
+        a2 = math.atan2(t2e - ce, t2n - cn)
+        da = (a2 - a1 + math.pi) % (2.0 * math.pi) - math.pi
+
+        steps = 16
+        for s in range(steps + 1):
+            ang = a1 + da * (s / steps)
+            pn = cn + r_eff * math.cos(ang)
+            pe = ce + r_eff * math.sin(ang)
+            d_pt = math.hypot(pn, pe)
+            brg = (math.degrees(math.atan2(pe, pn)) + 360.0) % 360.0
+            track.append(dest_point(p1.lat, p1.lon, brg, d_pt))
+
+    track.append((nav_wps[-1].lat, nav_wps[-1].lon))
+    return track, r_min, tight_turns
 
 
 def export_qgc_waypoints(

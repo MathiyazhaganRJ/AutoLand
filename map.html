@@ -47,7 +47,9 @@
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
+      user-select: none; -webkit-user-select: none;
     }
+    input, textarea, select, td, th { user-select: text; -webkit-user-select: text; }
 
     .shell { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 6px; gap: 6px; background: var(--bg); }
 
@@ -205,6 +207,12 @@
     .wp-pin.loiter { background: #f97316; color: #ffffff; border-color: #ffffff; }
     .wp-pin.land { background: #ef4444; color: #ffffff; border-color: #ffffff; width: 24px; height: 24px; }
     .wp-pin.selected, .obs-pin.selected { outline: 3px solid #ffffff; box-shadow: 0 0 10px #22c55e; transform: scale(1.15); }
+    .sel-dot {
+      width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted);
+      background: transparent; cursor: pointer; padding: 0; display: inline-block; vertical-align: middle;
+    }
+    .sel-dot:hover { border-color: var(--accent); }
+    .sel-dot.on { background: var(--accent); border-color: #ffffff; box-shadow: 0 0 0 1px var(--accent); }
 
     /* Bottom Dock Switcher */
     .dock-hdr {
@@ -335,9 +343,17 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
           Waypoints
         </button>
+        <button class="top-tab" onclick="showTab(3)" title="Skywriting Text &amp; SVG Art Generator">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
+          Sky Art
+        </button>
       </div>
 
       <div class="tb-group">
+        <button class="tb-btn" id="undoBtn" onclick="undoAction()" title="Undo (Ctrl+Z)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+        </button>
+        <button class="tb-btn primary" id="simBtn" onclick="toggleSimTrack()" title="Toggle Simulated Fixed-Wing Turn Track (Speed &amp; Bank)">Sim</button>
         <button class="tb-btn" id="measureBtn" onclick="toggleMeasure()" title="Measure Distance &amp; Bearing on Map">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
         </button>
@@ -424,6 +440,7 @@
               </select>
             </div>
           </div>
+          <div class="field"><label>Max Bank Angle (°)</label><input type="number" id="maxBankIn" step="5" min="15" max="65" value="35" onchange="sendParams(false)" /></div>
           <div class="sub-note" id="windInfo">GS: 16.0 m/s · HW: +0.0 · XW: 0.0</div>
         </div>
 
@@ -485,6 +502,7 @@
             Slope: <b id="hudSlope">7.5° (7.6:1)</b> &nbsp;|&nbsp;
             Sink: <b id="hudSink">2.10 m/s</b> &nbsp;|&nbsp;
             Approach: <b id="hudDist">381 m</b> &nbsp;|&nbsp;
+            R_min: <b id="hudRmin">37 m</b> &nbsp;|&nbsp;
             TD Elev: <b id="hudMsl">0 m MSL</b> &nbsp;|&nbsp;
             Clearance: <b id="hudClr">+35.0 m</b>
           </div>
@@ -496,7 +514,12 @@
           <div style="position:relative;flex:1;min-height:160px;display:flex;flex-direction:column;">
             <div id="map" style="flex:1;"></div>
             <div class="measure-bar" id="measureBar">
-              <span id="measureTxt">Measure: Click points on map</span>
+              <div class="dock-pills" style="padding:1px;">
+                <button class="dock-tab active" id="mModeLine" onclick="setMeasureType('line')">Line</button>
+                <button class="dock-tab" id="mModePoly" onclick="setMeasureType('poly')">Polygon</button>
+                <button class="dock-tab" id="mModeRect" onclick="setMeasureType('rect')">Rect</button>
+              </div>
+              <span id="measureTxt">Click points on map</span>
               <button class="tb-btn" style="padding:2px 7px;font-size:10px;" onclick="clearMeasure()">Clear</button>
               <button class="tb-btn" style="padding:2px 7px;font-size:10px;" onclick="toggleMeasure()">Done</button>
             </div>
@@ -577,6 +600,8 @@
               <input type="number" id="holdP1" value="2" step="1" min="0" style="width:48px;padding:3px 5px;" title="Loiter Turns (cmd 18) or Seconds (cmd 19) — P1" />
               <input type="number" id="holdRad" value="60" step="10" style="width:54px;padding:3px 5px;" title="Hold Radius (m, negative=CCW)" />
               <button class="tb-btn" onclick="addHoldAt(-1)">+ Add Hold</button>
+              <button class="tb-btn" onclick="selectAllWps(true)">Sel All</button>
+              <button class="tb-btn" onclick="selectAllWps(false)">Deselect</button>
               <button class="tb-btn" onclick="clearMission()">Clear Mission</button>
               <button class="tb-btn primary" onclick="copyWpl()">Copy WPL 110</button>
             </div>
@@ -585,11 +610,86 @@
             <table id="wpTable">
               <thead>
                 <tr>
-                  <th>Seq</th><th>Phase</th><th>Command</th><th>Frame</th><th>Alt (m)</th><th>P1 / Turns</th><th>Radius (m)</th>
+                  <th>Sel</th><th>Seq</th><th>Phase</th><th>Command</th><th>Frame</th><th>Alt (m)</th><th>P1 / Turns</th><th>Radius (m)</th>
                   <th>Grad %</th><th>Dist (m)</th><th>Bearing</th><th>Latitude</th><th>Longitude</th><th>Actions</th>
                 </tr>
               </thead>
               <tbody id="wpBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <!-- TAB 3: SKY ART (TEXT & SVG TO WAYPOINTS) -->
+        <div class="tab-view" id="view-3" style="padding:16px;overflow-y:auto;gap:14px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:960px;">
+            <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:14px;">
+              <div class="sec-title">1. Skywriting Text &amp; Geometry</div>
+              <div class="field"><label>Sky Text (A-Z, 0-9)</label><input type="text" id="skyText" value="RJ" maxlength="14" /></div>
+              <div class="grid2">
+                <div class="field">
+                  <label>Letter / Art Height (m) <label style="display:inline;margin:0;cursor:pointer;color:var(--accent);"><input type="checkbox" id="skyAutoH" checked style="width:auto;margin-right:3px;" />Auto Min</label></label>
+                  <input type="number" id="skyH" value="270" step="10" min="50" oninput="document.getElementById('skyAutoH').checked=false" />
+                </div>
+                <div class="field"><label>Flight Altitude (m)</label><input type="number" id="skyAlt" value="120" step="10" min="30" /></div>
+              </div>
+              <div class="field"><label>Rotation / Orientation (°)</label><input type="number" id="skyRot" value="0" step="15" min="0" max="359" /></div>
+            </div>
+
+            <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:14px;">
+              <div class="sec-title">2. Corner Style &amp; Smoke Trigger (Linked to Auto-Land)</div>
+              <div class="field">
+                <label>Corner Strategy</label>
+                <select id="skyCorner">
+                  <option value="teardrop">Teardrop Turn-Outs (Crisp Letters)</option>
+                  <option value="smooth">Direct / Rounded (Fewer WPs)</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                <div class="field"><label>Smoke Servo (0=Off)</label><input type="number" id="skyServo" value="0" min="0" max="16" /></div>
+                <div class="field"><label>PWM ON</label><input type="number" id="skyPwmOn" value="1900" step="50" /></div>
+                <div class="field"><label>PWM OFF</label><input type="number" id="skyPwmOff" value="1100" step="50" /></div>
+              </div>
+              <div class="sub-note" style="margin-top:6px;">Uses Airspeed, Max Bank &amp; Touchdown Center from Auto-Land panel.</div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;max-width:960px;">
+            <button class="tb-btn primary" style="padding:8px 16px;" onclick="genSkyText()">Generate Text Waypoints</button>
+            <button class="tb-btn" style="padding:8px 16px;" onclick="genSkySvg()">Import .svg &amp; Generate Waypoints</button>
+            <button class="tb-btn" style="padding:8px 16px;" onclick="showTab(0)">Preview on Map</button>
+            <button class="tb-btn" style="padding:8px 16px;" onclick="clearMission()">Clear Sky Art</button>
+          </div>
+
+          <div id="skyStatusBox" style="max-width:960px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;font-family:'Cascadia Mono',Consolas,monospace;font-size:11.5px;color:var(--muted);">
+            Enter text or import an SVG line-art file. Waypoints are automatically constrained by airframe turn radius R_min = V² / (g·tan(bank)) and linked to Auto-Land sequence.
+          </div>
+
+          <div id="skyParamBox" style="max-width:960px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:14px;">
+            <div class="sec-title">
+              <span>ArduPlane Parameters (For Current Settings)</span>
+              <button class="link-btn" onclick="copySkyParams()">Copy .param</button>
+            </div>
+            <div id="skyParamGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;font-family:'Cascadia Mono',Consolas,monospace;font-size:11.5px;">
+              <div><span style="color:var(--muted);font-size:10px;">WP_RADIUS</span><br /><b>17 m</b></div>
+              <div><span style="color:var(--muted);font-size:10px;">LIM_ROLL_CD</span><br /><b>3500 (35°)</b></div>
+              <div><span style="color:var(--muted);font-size:10px;">AIRSPEED_CRUISE</span><br /><b>16.0 m/s</b></div>
+              <div><span style="color:var(--muted);font-size:10px;">NAVL1_PERIOD</span><br /><b>16</b></div>
+              <div><span style="color:var(--muted);font-size:10px;">WP_LOITER_RAD</span><br /><b>45 m</b></div>
+            </div>
+          </div>
+
+          <div style="max-width:960px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:14px;">
+            <div class="sec-title">Minimum Letter Height Guide (R_min = V² / (g·tan(bank)), R_design = 1.2·R_min)</div>
+            <table style="font-size:11px;">
+              <thead>
+                <tr><th>Airspeed (V)</th><th>Max Bank</th><th>R_min</th><th>Decent H (6·R_design)</th><th>Crisp Teardrop H (8·R_design)</th></tr>
+              </thead>
+              <tbody id="skyGuideBody">
+                <tr><td>12 m/s</td><td>45°</td><td>15 m</td><td><b>106 m</b></td><td>141 m</td></tr>
+                <tr><td>14 m/s</td><td>40°</td><td>24 m</td><td><b>171 m</b></td><td>229 m</td></tr>
+                <tr><td>16 m/s</td><td>45°</td><td>26 m</td><td><b>188 m</b></td><td>251 m</td></tr>
+                <tr><td>16 m/s</td><td>35°</td><td>37 m</td><td><b>269 m</b></td><td>358 m</td></tr>
+                <tr><td>20 m/s</td><td>35°</td><td>58 m</td><td><b>420 m</b></td><td>560 m</td></tr>
+              </tbody>
             </table>
           </div>
         </div>
@@ -608,10 +708,12 @@
 
   <!-- RIGHT-CLICK CONTEXT MENU -->
   <div class="ctx-menu" id="mapCtxMenu">
+    <div class="ctx-item" onclick="ctxAction('wp_start')">Add Start WP (Before WP 1) Here</div>
     <div class="ctx-item" onclick="ctxAction('wp')">Add Mission Waypoint Here</div>
     <div class="ctx-item" onclick="ctxAction('obs')">Add Obstacle Here</div>
     <div class="ctx-item" onclick="ctxAction('td')">Set Landing Point (Touchdown) Here</div>
     <div class="ctx-sep"></div>
+    <div class="ctx-item" onclick="ctxAction('deselect')">Deselect All (Esc)</div>
     <div class="ctx-item danger" onclick="ctxAction('clear_wp')">Clear All Waypoints</div>
     <div class="ctx-item danger" onclick="ctxAction('clear_obs')">Clear All Obstacles</div>
   </div>
@@ -622,18 +724,21 @@
     const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 17, maxZoom: 18 });
     const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxNativeZoom: 18, maxZoom: 18 });
 
-    const map = L.map("map", { center: [8.310135, 77.312994], zoom: 16, maxZoom: 18, layers: [esriSat] });
+    const map = L.map("map", { center: [8.310135, 77.312994], zoom: 16, maxZoom: 18, boxZoom: false, layers: [esriSat] });
     L.control.layers({ "Esri Satellite": esriSat, "Google Hybrid": gHybrid, "Google Satellite": gSat, "OpenStreetMap": osm }).addTo(map);
 
     const planLayer = L.layerGroup().addTo(map);
     const measureLayer = L.layerGroup().addTo(map);
     let measureMode = false;
+    let measureType = "line"; // "line" | "poly" | "rect"
     let measurePts = [];
+    let showSimTrack = true;
     let bridge = null;
     let lastData = null;
     let activeTab = 0;
     let bottomTab = 0;
     let selectedItem = null; // { type: "wp" | "obs", idx: number }
+    let selectedWps = new Set();
     let ctxLatLng = null;
 
     if (typeof QWebChannel !== "undefined") {
@@ -643,8 +748,41 @@
       });
     }
 
+    let boxSelStart = null;
+    let boxSelRect = null;
+    let justBoxSelected = false;
+
+    map.on("mousedown", e => {
+      if (!e.originalEvent.shiftKey) return;
+      map.dragging.disable();
+      boxSelStart = e.latlng;
+      if (boxSelRect) { map.removeLayer(boxSelRect); boxSelRect = null; }
+      boxSelRect = L.rectangle([boxSelStart, boxSelStart], { color: "#22c55e", weight: 1.5, dashArray: "4,4", fillColor: "#22c55e", fillOpacity: 0.14 }).addTo(map);
+    });
+    map.on("mousemove", e => {
+      if (!boxSelStart || !boxSelRect) return;
+      boxSelRect.setBounds(L.latLngBounds(boxSelStart, e.latlng));
+    });
+    window.addEventListener("mouseup", () => {
+      if (!boxSelStart) return;
+      const bounds = boxSelRect ? boxSelRect.getBounds() : null;
+      if (boxSelRect) { map.removeLayer(boxSelRect); boxSelRect = null; }
+      boxSelStart = null;
+      map.dragging.enable();
+      if (bounds && lastData && lastData.mission_wps) {
+        const picked = lastData.mission_wps.filter(w => w.cmd !== 183 && w.cmd !== 177 && bounds.contains([w.lat, w.lon])).map(w => w.idx);
+        if (picked.length > 0) {
+          selectedWps = new Set(picked);
+          selectedItem = { type: "wp", idx: picked[0] };
+          justBoxSelected = true;
+          syncFromPython(lastData);
+        }
+      }
+    });
+
     map.on("click", e => {
       hideCtxMenu();
+      if (justBoxSelected) { justBoxSelected = false; return; }
       if (measureMode) {
         addMeasurePoint(e.latlng);
         return;
@@ -677,7 +815,8 @@
 
     function ctxAction(act) {
       hideCtxMenu();
-      if (act === "wp" && ctxLatLng && bridge) bridge.addMissionWp(ctxLatLng.lat, ctxLatLng.lng);
+      if (act === "wp_start" && ctxLatLng && bridge) bridge.addMissionWpStart(ctxLatLng.lat, ctxLatLng.lng);
+      else if (act === "wp" && ctxLatLng && bridge) bridge.addMissionWp(ctxLatLng.lat, ctxLatLng.lng);
       else if (act === "obs" && ctxLatLng && bridge) {
         bridge.addObstacle(
           ctxLatLng.lat, ctxLatLng.lng,
@@ -689,21 +828,47 @@
         document.getElementById("latIn").value = ctxLatLng.lat.toFixed(6);
         document.getElementById("lonIn").value = ctxLatLng.lng.toFixed(6);
         sendParams(true);
+      } else if (act === "deselect") {
+        selectAllWps(false);
       } else if (act === "clear_wp" && bridge) {
+        selectedWps.clear();
         selectedItem = null;
         bridge.clearMission();
       } else if (act === "clear_obs" && bridge) {
+        selectedWps.clear();
         selectedItem = null;
         bridge.clearObstacles();
       }
     }
 
-    // Delete key removes selected waypoint or obstacle
+    function undoAction() { if (bridge) bridge.undo(); }
+
+    // Esc to Deselect, Ctrl+Z Undo, and Delete key removes selected waypoint(s) or obstacle
     window.addEventListener("keydown", e => {
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (e.key === "Escape") {
+        hideCtxMenu();
+        if (measureMode) toggleMeasure();
+        selectAllWps(false);
+        return;
+      }
       const tag = (document.activeElement && document.activeElement.tagName) || "";
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (!selectedItem || !bridge) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoAction();
+        return;
+      }
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (!bridge) return;
+      if (selectedWps.size > 0) {
+        e.preventDefault();
+        const sorted = [...selectedWps].sort((a, b) => b - a);
+        sorted.forEach(idx => bridge.deleteMissionWp(idx));
+        selectedWps.clear();
+        selectedItem = null;
+        return;
+      }
+      if (!selectedItem) return;
       e.preventDefault();
       if (selectedItem.type === "wp") bridge.deleteMissionWp(selectedItem.idx);
       else if (selectedItem.type === "obs") bridge.deleteObstacle(selectedItem.idx);
@@ -798,9 +963,27 @@
       </svg>`;
     }
 
-    function selectItem(type, idx) {
-      selectedItem = { type, idx };
+    function selectItem(type, idx, multi) {
+      if (type === "wp") {
+        if (multi) {
+          if (selectedWps.has(idx)) selectedWps.delete(idx);
+          else selectedWps.add(idx);
+        } else {
+          selectedWps = new Set([idx]);
+        }
+        selectedItem = { type: "wp", idx };
+      } else {
+        selectedWps.clear();
+        selectedItem = { type, idx };
+      }
       if (lastData) syncFromPython(lastData);
+    }
+
+    function selectAllWps(flag) {
+      if (!lastData) return;
+      selectedWps = flag ? new Set((lastData.mission_wps || []).map(w => w.idx)) : new Set();
+      if (!flag) selectedItem = null;
+      syncFromPython(lastData);
     }
 
     (function initSplitter() {
@@ -824,6 +1007,12 @@
       });
     })();
 
+    function toggleSimTrack() {
+      showSimTrack = !showSimTrack;
+      document.getElementById("simBtn").classList.toggle("primary", showSimTrack);
+      if (lastData) syncFromPython(lastData);
+    }
+
     function toggleMeasure() {
       measureMode = !measureMode;
       const btn = document.getElementById("measureBtn");
@@ -834,22 +1023,87 @@
       if (!measureMode) clearMeasure();
     }
 
+    function setMeasureType(t) {
+      measureType = t;
+      document.getElementById("mModeLine").classList.toggle("active", t === "line");
+      document.getElementById("mModePoly").classList.toggle("active", t === "poly");
+      document.getElementById("mModeRect").classList.toggle("active", t === "rect");
+      clearMeasure();
+    }
+
     function clearMeasure() {
       measurePts = [];
       measureLayer.clearLayers();
-      document.getElementById("measureTxt").textContent = "Measure: Click points on map";
+      const hint = measureType === "rect" ? "Click 2 corners for Rectangle" : (measureType === "poly" ? "Click vertices for Polygon" : "Click points on map");
+      document.getElementById("measureTxt").textContent = hint;
     }
 
     function addMeasurePoint(ll) {
-      measurePts.push(ll);
+      if (measureType === "rect" && measurePts.length >= 2) {
+        measurePts = [ll];
+      } else {
+        measurePts.push(ll);
+      }
       renderMeasure();
+    }
+
+    function geodesicAreaM2(pts) {
+      if (pts.length < 3) return 0;
+      const lat0 = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
+      const cos0 = Math.cos(lat0 * Math.PI / 180);
+      const R = 6371000;
+      const xy = pts.map(p => [p.lng * Math.PI / 180 * R * cos0, p.lat * Math.PI / 180 * R]);
+      let area = 0;
+      for (let i = 0; i < xy.length; i++) {
+        const j = (i + 1) % xy.length;
+        area += xy[i][0] * xy[j][1] - xy[j][0] * xy[i][1];
+      }
+      return Math.abs(area) * 0.5;
     }
 
     function renderMeasure() {
       measureLayer.clearLayers();
       const segLayer = L.layerGroup().addTo(measureLayer);
-      const drawSegments = () => {
+      const drawShapes = () => {
         segLayer.clearLayers();
+        if (measureType === "rect" && measurePts.length === 2) {
+          const p1 = measurePts[0], p2 = measurePts[1];
+          const c1 = L.latLng(p1.lat, p2.lng), c2 = L.latLng(p2.lat, p1.lng);
+          const rectPts = [p1, c1, p2, c2];
+          L.polygon(rectPts, { color: "#38bdf8", weight: 2.4, dashArray: "5,4", fillColor: "#38bdf8", fillOpacity: 0.14 }).addTo(segLayer);
+          const wM = map.distance(p1, c1);
+          const hM = map.distance(p1, c2);
+          const lenKm = Math.max(wM, hM) / 1000.0, widKm = Math.min(wM, hM) / 1000.0;
+          const areaKm2 = (wM * hM) / 1e6;
+          document.getElementById("measureTxt").textContent =
+            `Rect: L=${lenKm.toFixed(3)} km × W=${widKm.toFixed(3)} km | Area=${areaKm2.toFixed(4)} km²`;
+          return;
+        }
+
+        if (measureType === "poly" && measurePts.length >= 2) {
+          if (measurePts.length >= 3) {
+            L.polygon(measurePts, { color: "#38bdf8", weight: 2.4, dashArray: "5,4", fillColor: "#38bdf8", fillOpacity: 0.14 }).addTo(segLayer);
+          } else {
+            L.polyline(measurePts, { color: "#38bdf8", weight: 2.4, dashArray: "5,4" }).addTo(segLayer);
+          }
+          let perim = 0;
+          for (let i = 0; i < measurePts.length; i++) {
+            const a = measurePts[i], b = measurePts[(i + 1) % measurePts.length];
+            if (measurePts.length >= 3 || i < measurePts.length - 1) perim += map.distance(a, b);
+          }
+          const lats = measurePts.map(p => p.lat), lngs = measurePts.map(p => p.lng);
+          const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+          const spanNS = map.distance(L.latLng(minLat, minLng), L.latLng(maxLat, minLng));
+          const spanEW = map.distance(L.latLng(minLat, minLng), L.latLng(minLat, maxLng));
+          const lenKm = Math.max(spanNS, spanEW) / 1000.0, widKm = Math.min(spanNS, spanEW) / 1000.0;
+          const areaM2 = geodesicAreaM2(measurePts);
+          document.getElementById("measureTxt").textContent =
+            measurePts.length < 3
+              ? "Click 3rd vertex for Polygon..."
+              : `Poly: Area=${(areaM2 / 1e6).toFixed(4)} km² | L=${lenKm.toFixed(3)} km × W=${widKm.toFixed(3)} km | Perim=${(perim / 1000.0).toFixed(3)} km`;
+          return;
+        }
+
         if (measurePts.length >= 2) {
           L.polyline(measurePts, { color: "#38bdf8", weight: 2.8, dashArray: "6,5" }).addTo(segLayer);
         }
@@ -875,11 +1129,11 @@
         const totStr = total >= 1000 ? `${(total / 1000).toFixed(2)} km (${total.toFixed(0)} m)` : `${total.toFixed(1)} m`;
         document.getElementById("measureTxt").textContent =
           measurePts.length < 2
-            ? "Measure: Click next point (drag points to adjust)..."
+            ? "Click next point..."
             : `Total: ${totStr} | Last: ${lastSeg.toFixed(1)} m @ ${String(Math.round(lastBrg)).padStart(3, "0")}°`;
       };
 
-      drawSegments();
+      drawShapes();
       measurePts.forEach((p, i) => {
         const mk = L.marker(p, {
           draggable: true,
@@ -891,7 +1145,7 @@
         }).addTo(measureLayer);
         mk.on("drag", ev => {
           measurePts[i] = ev.target.getLatLng();
-          drawSegments();
+          drawShapes();
         });
         mk.on("dragend", () => renderMeasure());
       });
@@ -1000,6 +1254,38 @@
       });
     }
 
+    function skyCfgPayload() {
+      return JSON.stringify({
+        text: document.getElementById("skyText").value,
+        height: parseFloat(document.getElementById("skyH").value),
+        alt: parseFloat(document.getElementById("skyAlt").value),
+        lat: document.getElementById("latIn").value,
+        lon: document.getElementById("lonIn").value,
+        rot: parseFloat(document.getElementById("skyRot").value),
+        arspd: parseFloat(document.getElementById("arspdIn").value),
+        bank: parseFloat(document.getElementById("maxBankIn").value),
+        teardrop: document.getElementById("skyCorner").value === "teardrop",
+        servo_ch: parseInt(document.getElementById("skyServo").value, 10),
+        pwm_on: parseInt(document.getElementById("skyPwmOn").value, 10),
+        pwm_off: parseInt(document.getElementById("skyPwmOff").value, 10)
+      });
+    }
+    function copySkyParams() {
+      if (!lastData || !lastData.sky_summary || lastData.sky_summary.rec_wp_radius === undefined) return;
+      const s = lastData.sky_summary;
+      const txt = [
+        `WP_RADIUS,${s.rec_wp_radius}`,
+        `LIM_ROLL_CD,${s.rec_lim_roll_cd}`,
+        `AIRSPEED_CRUISE,${(s.rec_airspeed ?? 16).toFixed(1)}`,
+        `NAVL1_PERIOD,${s.rec_l1_period}`,
+        `WP_LOITER_RAD,${s.rec_loiter_rad}`
+      ].join("\n") + "\n";
+      navigator.clipboard.writeText(txt);
+    }
+
+    function genSkyText() { if (bridge) bridge.generateSkyArtText(skyCfgPayload()); }
+    function genSkySvg() { if (bridge) bridge.importSkyArtSvg(skyCfgPayload()); }
+
     function applyFrameAll(val) {
       const f = parseInt(val !== undefined ? val : document.getElementById("globalFrame").value, 10);
       document.getElementById("globalFrame").value = String(f);
@@ -1019,6 +1305,7 @@
     }
     function delMissionWp(idx) { if (bridge) bridge.deleteMissionWp(idx); }
     function moveMissionWp(idx, d) { if (bridge) bridge.moveMissionWpOrder(idx, d); }
+    function insertBefore(idx) { if (bridge) bridge.insertMissionWpBefore(idx); }
     function addHoldAt(idx) {
       if (!bridge) return;
       bridge.insertHoldAfter(
@@ -1084,6 +1371,7 @@
         tecs_pitch_min: parseFloat(document.getElementById("pitchMinIn").value),
         use_loiter: document.getElementById("entryModeIn").value === "1",
         alt_frame: parseInt(document.getElementById("globalFrame").value, 10),
+        max_bank: parseFloat(document.getElementById("maxBankIn").value),
         fetch_dem: fetchDemFlag
       }));
     }
@@ -1114,6 +1402,32 @@
       document.getElementById("loiterIn").disabled = (data.use_loiter === false);
       document.getElementById("globalFrame").value = String(data.alt_frame ?? 3);
       updateFramePills(data.alt_frame ?? 3);
+      document.getElementById("maxBankIn").value = (data.max_bank ?? 35).toFixed(0);
+
+      // Live-compute minimum needed letter height from current Airspeed & Max Bank
+      const curV = Math.max(5, data.arspd ?? 16);
+      const curB = Math.max(10, Math.min(70, data.max_bank ?? 35));
+      const rMinLive = (curV * curV) / (9.80665 * Math.tan(curB * Math.PI / 180));
+      const rDesLive = 1.2 * rMinLive;
+      const minDecentH = Math.ceil((6.0 * rDesLive) / 5.0) * 5;
+      const crispH = Math.ceil((8.0 * rDesLive) / 5.0) * 5;
+      if (document.getElementById("skyAutoH").checked) {
+        document.getElementById("skyH").value = minDecentH;
+      }
+      const gb = document.getElementById("skyGuideBody");
+      if (gb) {
+        gb.innerHTML = `
+          <tr style="background:rgba(34,197,94,0.12);color:var(--accent);">
+            <td><b>${curV.toFixed(1)} m/s (Now)</b></td><td><b>${curB.toFixed(0)}°</b></td>
+            <td><b>${rMinLive.toFixed(0)} m</b></td><td><b>${minDecentH} m</b></td><td><b>${crispH} m</b></td>
+          </tr>
+          <tr><td>12 m/s</td><td>45°</td><td>15 m</td><td><b>106 m</b></td><td>141 m</td></tr>
+          <tr><td>14 m/s</td><td>40°</td><td>24 m</td><td><b>171 m</b></td><td>229 m</td></tr>
+          <tr><td>16 m/s</td><td>45°</td><td>26 m</td><td><b>188 m</b></td><td>251 m</td></tr>
+          <tr><td>16 m/s</td><td>35°</td><td>37 m</td><td><b>269 m</b></td><td>358 m</td></tr>
+          <tr><td>20 m/s</td><td>35°</td><td>58 m</td><td><b>420 m</b></td><td>560 m</td></tr>
+        `;
+      }
       document.getElementById("patternWIn").value = (data.pattern_w ?? 150).toFixed(0);
       const patVal = data.pattern_on ? (data.pattern_side === "right" ? "right" : "left") : "straight";
       document.getElementById("patternMode").value = patVal;
@@ -1138,6 +1452,7 @@
       document.getElementById("hudSlope").textContent = `${data.slope_deg.toFixed(1)}° (${data.glide_ratio.toFixed(1)}:1)`;
       document.getElementById("hudSink").textContent = `${data.target_sink.toFixed(2)} m/s`;
       document.getElementById("hudDist").textContent = `${data.approach_dist.toFixed(0)} m`;
+      document.getElementById("hudRmin").textContent = `${(data.sim_r_min ?? 37).toFixed(0)} m${(data.sim_tight ?? 0) > 0 ? " (!)" : ""}`;
       document.getElementById("hudMsl").textContent = `${data.td_msl.toFixed(0)} m MSL`;
       document.getElementById("hudClr").textContent = `${data.min_clear >= 0 ? "+" : ""}${data.min_clear.toFixed(1)} m`;
       document.getElementById("demBadge").textContent = data.dem_src;
@@ -1197,11 +1512,13 @@
         if (w.is_mission) {
           const opts = [
             [16, "NAV_WAYPOINT (16)"], [17, "LOITER_UNLIM (17)"], [18, "LOITER_TURNS (18)"],
-            [19, "LOITER_TIME (19)"], [31, "LOITER_TO_ALT (31)"], [22, "NAV_TAKEOFF (22)"], [177, "DO_JUMP (177)"]
+            [19, "LOITER_TIME (19)"], [31, "LOITER_TO_ALT (31)"], [22, "NAV_TAKEOFF (22)"],
+            [177, "DO_JUMP (177)"], [183, "DO_SET_SERVO (183)"]
           ].map(([c, lbl]) => `<option value="${c}" ${w.cmd === c ? "selected" : ""}>${lbl}</option>`).join("");
           const fOpts = [[3, "Relative"], [0, "Absolute"], [10, "Terrain"]]
             .map(([fv, fl]) => `<option value="${fv}" ${wf === fv ? "selected" : ""}>${fl}</option>`).join("");
           return `<tr>
+            <td><button class="sel-dot ${selectedWps.has(w.idx) ? "on" : ""}" onclick="selectItem('wp', ${w.idx}, true)" title="Select / Deselect"></button></td>
             <td><b>${w.seq}</b></td><td>${phase}</td>
             <td><select id="wc_${w.idx}" onchange="editMissionWp(${w.idx})" style="width:142px;">${opts}</select></td>
             <td><select id="wf_${w.idx}" onchange="editMissionWp(${w.idx})" style="width:86px;">${fOpts}</select></td>
@@ -1213,6 +1530,7 @@
             <td>${w.leg_dist > 0 ? String(Math.round(w.leg_brg)).padStart(3, "0") + "°" : "-"}</td>
             <td>${w.lat.toFixed(6)}</td><td>${w.lon.toFixed(6)}</td>
             <td style="white-space:nowrap;">
+              <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="insertBefore(${w.idx})" title="Insert WP before WP ${w.seq}">+Before</button>
               <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="addHoldAt(${w.idx})" title="Insert Traffic Hold after WP ${w.seq}">+Hold</button>
               <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="moveMissionWp(${w.idx},-1)">↑</button>
               <button class="tb-btn" style="padding:2px 5px;font-size:10px;" onclick="moveMissionWp(${w.idx},1)">↓</button>
@@ -1223,7 +1541,7 @@
           const isLoit = w.cmd === 31;
           const rVal = isLoit ? `${Math.abs(w.p2 ?? 0).toFixed(0)}m ${(w.p2 ?? 0) < 0 ? "(CCW)" : "(CW)"}` : "-";
           return `<tr>
-            <td><b>${w.seq}</b></td><td>${phase}</td><td>${w.name} (${w.cmd})</td><td>${frmLabel(wf)}</td><td>${w.alt.toFixed(1)}</td>
+            <td>-</td><td><b>${w.seq}</b></td><td>${phase}</td><td>${w.name} (${w.cmd})</td><td>${frmLabel(wf)}</td><td>${w.alt.toFixed(1)}</td>
             <td>${(w.p1 ?? 0).toFixed(0)}</td><td>${rVal}</td><td>${grad}</td>
             <td>${w.leg_dist > 0 ? w.leg_dist.toFixed(0) : "-"}</td>
             <td>${w.leg_dist > 0 ? String(Math.round(w.leg_brg)).padStart(3, "0") + "°" : "-"}</td>
@@ -1232,20 +1550,48 @@
         }
       }).join("");
 
+      if (data.sky_summary && data.sky_summary.msg) {
+        const sb = document.getElementById("skyStatusBox");
+        if (sb) {
+          const warn = data.sky_summary.msg.includes("WARNING");
+          sb.style.color = warn ? "#f59e0b" : "#22c55e";
+          sb.textContent = data.sky_summary.msg + ` | Recommended Min Height: ${data.sky_summary.rec_min_h.toFixed(0)} m`;
+        }
+        const pg = document.getElementById("skyParamGrid");
+        if (pg && data.sky_summary.rec_wp_radius !== undefined) {
+          const s = data.sky_summary;
+          pg.innerHTML = `
+            <div><span style="color:var(--muted);font-size:10px;">WP_RADIUS</span><br /><b style="color:var(--accent);">${s.rec_wp_radius} m</b></div>
+            <div><span style="color:var(--muted);font-size:10px;">LIM_ROLL_CD</span><br /><b>${s.rec_lim_roll_cd} (${Math.round(s.rec_lim_roll_cd/100)}°)</b></div>
+            <div><span style="color:var(--muted);font-size:10px;">AIRSPEED_CRUISE</span><br /><b>${(s.rec_airspeed ?? 16).toFixed(1)} m/s</b></div>
+            <div><span style="color:var(--muted);font-size:10px;">NAVL1_PERIOD</span><br /><b>${s.rec_l1_period}</b></div>
+            <div><span style="color:var(--muted);font-size:10px;">WP_LOITER_RAD</span><br /><b>${s.rec_loiter_rad} m</b></div>
+          `;
+        }
+      }
+
       planLayer.clearLayers();
+      if (data.sky_ref_strokes && data.sky_ref_strokes.length > 0) {
+        data.sky_ref_strokes.forEach(st => {
+          if (st.length >= 2) {
+            L.polyline(st, { color: "#e2e8f0", weight: 1.6, dashArray: "3,4", opacity: 0.55 }).addTo(planLayer);
+          }
+        });
+      }
       if (data.mission_wps && data.mission_wps.length > 0) {
-        const mPts = data.mission_wps.map(w => [w.lat, w.lon]);
+        const navWps = data.mission_wps.filter(w => w.cmd !== 183 && w.cmd !== 177);
+        const mPts = navWps.map(w => [w.lat, w.lon]);
         if (mPts.length >= 2) {
           L.polyline(mPts, { color: "#06b6d4", weight: 3, opacity: 0.9 }).addTo(planLayer);
         }
-        if (data.wps && data.wps.length > 0) {
-          const lastM = data.mission_wps[data.mission_wps.length - 1];
+        if (data.wps && data.wps.length > 0 && navWps.length > 0) {
+          const lastM = navWps[navWps.length - 1];
           const firstL = data.wps[0];
           L.polyline([[lastM.lat, lastM.lon], [firstL.lat, firstL.lon]], { color: "#94a3b8", weight: 1.5, dashArray: "4,6", opacity: 0.7 }).addTo(planLayer);
         }
-        data.mission_wps.forEach(w => {
+        navWps.forEach(w => {
           const isHold = [17, 18, 19, 31].includes(w.cmd);
-          const isSel = selectedItem && selectedItem.type === "wp" && selectedItem.idx === w.idx;
+          const isSel = selectedWps.has(w.idx) || (selectedItem && selectedItem.type === "wp" && selectedItem.idx === w.idx);
           const cls = (w.cmd === 22 ? "wp-pin takeoff" : (isHold ? "wp-pin loiter" : "wp-pin mission")) + (isSel ? " selected" : "");
           const turnsInfo = (w.cmd === 18 && (w.p1 ?? 0) > 0) ? ` · ${Math.round(w.p1)} turns` : (w.cmd === 19 && (w.p1 ?? 0) > 0 ? ` · ${Math.round(w.p1)}s` : "");
           const radInfo = (isHold && Math.abs(w.p2 ?? 0) > 0) ? `${turnsInfo} · R=${Math.abs(w.p2).toFixed(0)}m` : turnsInfo;
@@ -1253,15 +1599,24 @@
             draggable: true,
             icon: L.divIcon({ className: "", html: `<div class="${cls}">${w.seq}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
           }).bindTooltip(`WP ${w.seq} · ${w.name} · ${w.alt.toFixed(0)} m${radInfo}`).addTo(planLayer);
-          mk.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("wp", w.idx); });
+          mk.on("click", ev => { L.DomEvent.stopPropagation(ev); selectItem("wp", w.idx, ev.originalEvent.shiftKey); });
           mk.on("dragend", ev => {
             const ll = ev.target.getLatLng();
-            if (bridge) bridge.moveMissionWpPos(w.idx, ll.lat, ll.lng);
+            if (!bridge) return;
+            if (selectedWps.has(w.idx) && selectedWps.size > 1) {
+              bridge.moveMissionWpsGroup(JSON.stringify([...selectedWps]), ll.lat - w.lat, ll.lng - w.lon);
+            } else {
+              bridge.moveMissionWpPos(w.idx, ll.lat, ll.lng);
+            }
           });
           if (isHold && Math.abs(w.p2 ?? 0) > 0) {
             L.circle([w.lat, w.lon], { radius: Math.abs(w.p2), color: "#f97316", fillOpacity: 0.08, weight: 1.6, dashArray: "4,4" }).addTo(planLayer);
           }
         });
+      }
+      if (showSimTrack && data.sim_track && data.sim_track.length >= 2) {
+        L.polyline(data.sim_track, { color: "#c084fc", weight: 2.6, opacity: 0.92 })
+          .bindTooltip(`Simulated Track (R_min=${(data.sim_r_min ?? 37).toFixed(0)}m, Tight turns=${data.sim_tight ?? 0})`).addTo(planLayer);
       }
       if (data.corridor_poly && data.corridor_poly.length === 4) {
         L.polygon(data.corridor_poly, { color: "#22c55e", weight: 1.2, dashArray: "5,5", fillColor: "#22c55e", fillOpacity: 0.08 })
